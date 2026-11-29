@@ -159,6 +159,8 @@ table.g tr.sum td:first-child{text-align:left;padding-left:14px}
 .lname:hover{background:var(--surface-2)}
 .lname .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .flag{font-size:10.5px;padding:1px 6px;border-radius:99px;background:var(--surface-2);color:var(--ink-3);flex:none}
+.flag.up{background:color-mix(in srgb,var(--warn) 28%,transparent);color:var(--ink);font-weight:600}
+.flag.dn{background:color-mix(in srgb,var(--crit) 18%,transparent);color:var(--crit-ink);font-weight:600}
 /* mobile list */
 .lrow{display:flex;align-items:center;gap:10px;padding:11px 14px;border-bottom:1px solid var(--grid);width:100%;background:transparent;border-left:0;border-right:0;border-top:0;text-align:left;cursor:pointer}
 .lrow:last-child{border-bottom:0}
@@ -769,7 +771,7 @@ function vBudget(){
       <button class="btn small" data-act="import">Importér Excel</button>
       <button class="btn small" data-act="backup">Sikkerhedskopi / gendan</button>
     </div></details>
-  </div></div>` + draftBanner(b) + adviceHtml(b) + syncBanner(b) + filterBar(b) + `<div id="flist">${budgetList(b)}</div>`;
+  </div></div>` + draftBanner(b) + riseCard(b) + adviceHtml(b) + syncBanner(b) + filterBar(b) + `<div id="flist">${budgetList(b)}</div>`;
   return h;
 }
 function budgetList(b){
@@ -786,7 +788,7 @@ function budgetList(b){
     if (!mobile){
       h += `<div class="tscroll" style="margin:0;padding:0"><table class="g"><thead><tr><th>Post</th>${MON.map((m, i) => `<th class="${isRec(b, i) ? 'rch' : ''}" title="${isRec(b, i) ? 'Afstemt' : ''}">${m}${isRec(b, i) ? ' ✓' : ''}</th>`).join('')}<th>I alt</th><th></th></tr></thead><tbody>`;
       for (const l of lines){
-        h += `<tr><td class="nm"><button class="lname" data-act="editLine" data-c="${cat.id}" data-l="${l.id}"><span class="t">${esc(l.name)}</span>${l.oneOff ? '<span class="flag">engang</span>' : ''}${knownChange(l, +S.year + 1) ? '<span class="flag" title="' + esc(knownLabel(l.next)) + '">↗ ' + (+S.year + 1) + '</span>' : ''}${l.ends ? '<span class="flag" title="Kommer ikke med i ' + (+S.year + 1) + '">udgår</span>' : ''}${l.note ? '<span class="flag" title="' + esc(l.note) + '">note</span>' : ''}${((S.docs.lines || {})[l.id] || []).length ? '<span class="flag" title="Dokumenter">📎</span>' : ''}</button></td>
+        h += `<tr><td class="nm"><button class="lname" data-act="editLine" data-c="${cat.id}" data-l="${l.id}"><span class="t">${esc(l.name)}</span>${l.oneOff ? '<span class="flag">engang</span>' : ''}${riseFlag(b, l)}${knownChange(l, +S.year + 1) ? '<span class="flag" title="' + esc(knownLabel(l.next)) + '">↗ ' + (+S.year + 1) + '</span>' : ''}${l.ends ? '<span class="flag" title="Kommer ikke med i ' + (+S.year + 1) + '">udgår</span>' : ''}${l.note ? '<span class="flag" title="' + esc(l.note) + '">note</span>' : ''}${((S.docs.lines || {})[l.id] || []).length ? '<span class="flag" title="Dokumenter">📎</span>' : ''}</button></td>
           ${l.amounts.map((v, m) => { const pl = l.plan && l.plan[m] != null && +l.plan[m] !== +v ? l.plan[m] : null; return `<td class="${isRec(b, m) ? 'rcc' : ''}"><input class="cell ${pl != null ? 'dev' : ''}" inputmode="decimal" data-c="${cat.id}" data-l="${l.id}" data-m="${m}" value="${kr0(v)}" aria-label="${esc(l.name)} ${MONL[m]}" ${pl != null ? `title="Budget: ${fmt(pl)} · Faktisk: ${fmt(v)}"` : ''}></td>`; }).join('')}
           <td class="rt num" data-tot="l:${l.id}">${fmt(sum(l.amounts))}</td><td><button class="btn ghost small" data-act="bulk" data-c="${cat.id}" data-l="${l.id}" title="Ret flere måneder på én gang" aria-label="Ret flere måneder for ${esc(l.name)}">⇉</button></td></tr>`;
       }
@@ -796,7 +798,7 @@ function budgetList(b){
       for (const l of lines){
         const mx = Math.max(1, ...l.amounts.map(v => Math.abs(+v || 0)));
         const nzc = l.amounts.filter(v => +v).length;
-        h += `<button class="lrow" data-act="editLine" data-c="${cat.id}" data-l="${l.id}"><div class="nm"><div>${esc(l.name)}${l.oneOff ? ' <span class="flag">engang</span>' : ''}${knownChange(l, +S.year + 1) ? ' <span class="flag">↗ ' + (+S.year + 1) + '</span>' : ''}${l.ends ? ' <span class="flag">udgår</span>' : ''}</div>
+        h += `<button class="lrow" data-act="editLine" data-c="${cat.id}" data-l="${l.id}"><div class="nm"><div>${esc(l.name)}${l.oneOff ? ' <span class="flag">engang</span>' : ''}${(f => f ? ' ' + f : '')(riseFlag(b, l))}${knownChange(l, +S.year + 1) ? ' <span class="flag">↗ ' + (+S.year + 1) + '</span>' : ''}${l.ends ? ' <span class="flag">udgår</span>' : ''}</div>
           <div class="spark">${l.amounts.map(v => +v ? `<i style="height:${Math.max(2, Math.abs(v) / mx * 16)}px"></i>` : '<i class="z"></i>').join('')}</div></div>
           <div class="amt num">${kr(sum(l.amounts))}<small>${nzc === 12 ? fmt(l.amounts[11]) + ' /md' : nzc + ' betalinger'}</small></div></button>`;
       }
@@ -879,6 +881,44 @@ function draftBanner(b){
   return `<div class="banner warn" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:240px">📝 <b>Udkast</b> – lavet automatisk ${dkDate(b.draft.created)} ud fra ${+b.year - 1}. Det opdateres stadig, når du retter i ${+b.year - 1}. Gennemse posterne, og godkend når det passer.</span>
     <button class="btn small primary" data-act="draftOk">Godkend</button><button class="btn small" data-act="draftRedo">Lav om</button><button class="btn small ghost danger" data-act="draftDel">Slet udkast</button></div>`;
 }
+/* ---------- FORHØJEDE POSTER I FORHOLD TIL ÅRET FØR ---------- */
+function riseList(b){
+  const pb = b && S.years[String(+b.year - 1)]; if (!pb) return [];
+  const out = [], tot = a => sum(a.map(v => +v || 0));
+  for (const c of b.categories) for (const l of c.lines){
+    if (l.oneOff) continue;
+    const hit = findLineIn(pb, l.id), pl = hit && !hit.l.oneOff ? hit.l : null;
+    const nt = tot(l.amounts), ot = pl ? tot(pl.amounts) : 0, dy = nt - ot; if (!nt && !ot) continue;
+    const ns = detectSchedule(l.amounts), os = pl ? detectSchedule(pl.amounts) : {f: 1, s: 0, amt: 0, n: 0};
+    /* Typisk beløb pr. betaling (det der betales i de fleste måneder) – enkelte afvigende betalinger tæller ikke */
+    const typ = a => { const nz = a.map(v => +v || 0).filter(v => v); return nz.length ? mode(nz) : 0; }, nm = typ(l.amounts), om = pl ? typ(pl.amounts) : 0;
+    const vr = isVarLine(l) || (pl && isVarLine(pl)), x = {c, l, pl, ns, os, nm, om, nt, ot, dy, var: vr, isNew: !pl};
+    if (c.type === 'income'){ if (pl && dy < -Math.max(1, ot * 0.005)) out.push(Object.assign(x, {inc: true})); continue; }
+    if (!pl){ if (nt > 0) out.push(x); continue; }
+    if (vr){ if (dy > Math.max(50, ot * 0.03)) out.push(x); continue; }
+    if (nm - om > Math.max(1, om * 0.005) || (ns.n > os.n && dy > Math.max(1, ot * 0.005))) out.push(x);
+  }
+  return out.sort((a, b2) => (a.inc ? 1 : 0) - (b2.inc ? 1 : 0) || Math.abs(b2.dy) - Math.abs(a.dy));
+}
+function riseFlag(b, l){
+  const x = riseList(b).find(r => r.l === l); if (!x) return '';
+  const py = +b.year - 1, t = x.inc ? `Lavere end ${py}: ${fmt(x.ot)} → ${fmt(x.nt)} kr i alt` : x.isNew ? `Ny post i ${b.year}` : x.var || x.nm === x.om ? `${py}: ${fmt(x.ot)} kr i alt → ${b.year}: ${fmt(x.nt)} kr` : `${py}: ${fmt(x.om)} → ${b.year}: ${fmt(x.nm)} kr pr. betaling`;
+  return `<span class="flag ${x.inc ? 'dn' : 'up'}" title="${esc(t)}">${x.inc ? '▼' : '▲'} ${x.isNew ? 'ny' : (x.inc ? '−' : '+') + fmt(Math.abs(x.var || x.inc || x.nm === x.om ? x.dy : x.nm - x.om)) + (x.var || x.inc || x.nm === x.om ? '/år' : '')}</span>`;
+}
+function riseCard(b){
+  const list = riseList(b); if (!list.length) return '';
+  const py = +b.year - 1, up = list.filter(x => !x.inc), dn = list.filter(x => x.inc), sal = up.filter(x => viaSalary(x.l) || (x.pl && viaSalary(x.pl)));
+  const totUp = sum(up.map(x => x.dy)), totDn = sum(dn.map(x => -x.dy)), c = calc(b);
+  const tr = allLines(b, (l, cc) => cc.type === 'income' && /overf(ø|oe)rt fra/i.test(l.name)), need = c.res < 0 ? Math.ceil(-c.res / 12 / 10) * 10 : 0;
+  const what = x => x.isNew ? `Ny post: ${fmt(x.ns.amt)} kr ${schedLabel(x.ns)}` : x.var || x.inc ? `${fmt(x.ot)} → <b>${fmt(x.nt)} kr</b> i alt (${py} → ${b.year})` : x.nm === x.om ? `${fmt(x.nm)} kr pr. betaling, men ${x.ns.n} betalinger mod ${x.os.n} i ${py} · ${schedLabel(x.ns)}` : `${fmt(x.om)} → <b>${fmt(x.nm)} kr</b> pr. betaling · ${schedLabel(x.ns)}`;
+  const row = x => `<div class="idea" style="padding:8px 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:170px"><b>${esc(x.l.name)}</b> <span class="muted" style="font-size:12.5px">· ${esc(x.c.name)}</span>${sal.includes(x) ? ' <span class="flag up">↔ lønkonto</span>' : ''}<div style="font-size:13.5px">${what(x)}</div></span><span style="display:flex;gap:6px;align-items:center;margin-left:auto"><span class="num ${x.inc ? 'st-crit' : ''}" style="font-weight:600;white-space:nowrap">${x.inc ? '−' : '+'}${fmt(Math.abs(x.dy))} kr/år</span><button class="btn small ghost" data-act="editLine" data-c="${x.c.id}" data-l="${x.l.id}">Ret</button></span></div>`;
+  return `<div class="card"><h2>Forhøjet i ${esc(b.year)} <span class="hint">i forhold til ${py}</span></h2>
+    <p style="margin:0 0 6px">${up.length} post${up.length === 1 ? '' : 'er'} stiger med i alt <b>${kr(totUp)}/år</b> (ca. ${kr(totUp / 12)}/md)${dn.length ? `, og ${dn.length} indtægt${dn.length === 1 ? '' : 'er'} falder med ${kr(totDn)}/år` : ''}.</p>
+    ${sal.length ? `<div class="banner warn">↔ <b>Ret den faste overførsel til lønkontoen</b> for ${sal.map(x => `${esc(x.l.name)} (${x.isNew || x.var || x.nm === x.om ? fmt(x.nt) + ' kr i alt' : fmt(x.om) + ' → ' + fmt(x.nm) + ' kr ' + schedLabel(x.ns)})`).join(', ')} – ${sal.length > 1 ? 'de' : 'den'} trækkes fra lønkontoen og betales tilbage fra budgetkontoen.</div>` : ''}
+    <p class="muted" style="font-size:13px;margin:6px 0">${c.res < 0 ? `Med de nuværende overførsler giver ${esc(b.year)} et underskud på <b>${kr(-c.res)}</b>. Skal det dækkes, skal de faste overførsler fra lønkonto til budgetkonto hæves med ca. <b>${kr(need)}/md</b> i alt${tr.length > 1 ? ` – ca. ${kr(Math.ceil(need / tr.length / 10) * 10)}/md pr. overførsel (${tr.map(t => esc(t.l.name.replace(/^overf(ø|oe)rt fra\s*/i, ''))).join(' og ')})` : ''}.` : `Med de nuværende overførsler giver ${esc(b.year)} et overskud på ${kr(c.res)}, så de faste overførsler fra lønkonto til budgetkonto kan blive som de er.`}</p>
+    <details class="fold" ${b.draft ? 'open' : ''}><summary>Vis de ${list.length} poster</summary>${list.map(row).join('')}</details></div>`;
+}
+
 /* ---------- PRISÆNDRINGER FUNDET I MAILS / KODER ---------- */
 function applyPrice(f){
   const Y = +f.year, from = Math.min(12, Math.max(1, +f.from || 1));
@@ -1111,6 +1151,8 @@ function detectSchedule(amounts){
 }
 const schedLabel = sc => sc.n ? (FREQS.find(x => x[0] === sc.f) || [0, ''])[1].toLowerCase() + (sc.f > 1 ? ' fra ' + MONL[sc.s] : '') : 'ingen betalinger';
 const riseOk = l => l.riseOk != null && +l.riseOk === +info(l).last;
+const viaSalaryDef = l => /fastspeed|^mobil/i.test(String(l.name || '').trim());
+const viaSalary = l => l.viaSalary != null ? !!l.viaSalary : viaSalaryDef(l);
 const isVarLine = l => { const i = info(l); return i.distinct.length > 3 && i.nz.length >= 6; };
 function knownBox(l, preset){
   const ny = +S.year + 1, kn = preset || (l.next && +l.next.year === ny ? l.next : null), np = nextPrice(l, ny);
@@ -1231,6 +1273,7 @@ function lineModal(cid, lid, opts = {}){
       <label class="field" style="margin-top:8px">Ved nyt år<select class="inp" id="lmAvg"><option value="">Automatisk${isVarLine(l) && cat.type === 'expense' ? ' (gennemsnit – svingende forbrug)' : ''}</option><option value="1" ${l.avg === true ? 'selected' : ''}>Gennemsnit: årets total ÷ 12 hver måned</option><option value="0" ${l.avg === false ? 'selected' : ''}>Samme mønster som i år</option></select></label>
       <label class="chk" style="margin-top:8px"><input type="checkbox" id="lmKeep" ${l.keep ? 'checked' : ''}><span>Behold beløb præcis som i år ved nyt år (ingen automatisk justering)</span></label>
       <label class="chk"><input type="checkbox" id="lmRiseOk" ${!isNew && riseOk(l) ? 'checked' : ''}><span>Prisændringen er forklaret – vis den ikke som stigning</span></label>
+      <label class="chk"><input type="checkbox" id="lmSalary" ${viaSalary(l) ? 'checked' : ''}><span>Trækkes fra lønkontoen – samme beløb overføres fra budgetkontoen</span></label>
       ${resetsYearly(cat) ? `<label class="chk"><input type="checkbox" id="lmFixed" ${isFixedPost(l) ? 'checked' : ''}><span>Fast post i ${esc(cat.name)} – bevares med 0 kr ved nyt år (ellers fjernes den)</span></label>` : ''}
     </details>
     ${isNew ? '' : docsHtml(l.id)}
@@ -1258,6 +1301,7 @@ function lineModal(cid, lid, opts = {}){
           const na = cur(); if (!isNew) na.forEach((v, m) => { if (isRec(B(), m) && v !== (+l.amounts[m] || 0)) keepPlan(target, m); });
           Object.assign(target, {name, amounts: na});
           const endSt = (sheet.querySelector('[name=lmEndSt]:checked') || {}).value || 'go', one = endSt === 'one', keep = $('#lmKeep').checked, note = $('#lmNote').value.trim();
+          { const vs = $('#lmSalary').checked; if (vs === viaSalaryDef(target)) delete target.viaSalary; else target.viaSalary = vs; }
           { delete target.account; if ($('#lmRiseOk').checked) target.riseOk = info(target).last; else delete target.riseOk; }
           { const av = $('#lmAvg').value; av === '1' ? target.avg = true : av === '0' ? target.avg = false : delete target.avg; }
           one ? target.oneOff = true : delete target.oneOff; keep ? target.keep = true : delete target.keep; note ? target.note = note : delete target.note;

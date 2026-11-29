@@ -242,7 +242,8 @@ table.rc tr.zero td:first-child{color:var(--ink-3)}
 table.tot{border-collapse:separate;border-spacing:0;font-size:12.5px;width:100%}
 table.tot th,table.tot td{padding:5px 7px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--grid)}
 table.tot th{font-size:11.5px;color:var(--ink-3);font-weight:600;background:var(--surface);position:sticky;top:0}
-table.tot th:first-child,table.tot td:first-child{text-align:left;position:sticky;left:0;background:var(--surface);z-index:1;max-width:220px;overflow:hidden;text-overflow:ellipsis}
+table.tot th:first-child,table.tot td:first-child{text-align:left;position:sticky;left:-16px;background:var(--surface);z-index:1;max-width:220px;overflow:hidden;text-overflow:ellipsis}
+table.tot th:first-child{z-index:2}
 table.tot tr.tc td{font-weight:650;background:var(--surface-2);cursor:pointer}
 table.tot tr.tc td:first-child{background:var(--surface-2)}
 table.tot tr.tl td:first-child{padding-left:22px;color:var(--ink-2)}
@@ -633,7 +634,7 @@ function vOverview(){
     ${tile('Afstemt', rc + '/12 mdr.', rc ? 'afvigelse ift. budget ' + (devRes >= 0 ? '+' : '') + kr(devRes) : '<a href="#afstem">Afstem første måned</a>')}
     ${tile('Månedlig overførsel', kr(needM), 'behov · I overfører ' + kr(avgInc))}
   </div>`;
-  h += draftBanner(b) + adviceHtml(b) + remindersHtml(b) + totalCard(b, c) + bufferCard(b, c) + goalsHtml(b) + endingCard(b) + childCard(b);
+  h += draftBanner(b) + adviceHtml(b) + yearEndCard() + remindersHtml(b) + totalCard(b, c) + bufferCard(b, c) + transfersCard(b) + goalsHtml(b) + endingCard(b) + childCard(b);
   h += `<div class="grid2">
     <div class="card"><h2>Saldo ultimo måned <span class="hint">budgetkontoen efter alle betalinger</span></h2>${saldoSummary(b, c)}<div class="chart" id="chSaldo"></div></div>
     <div class="card"><h2>Indtægter og udgifter pr. måned</h2><div class="legend"><span><i style="background:var(--s1)"></i>Indtægter</span><span><i style="background:var(--s2)"></i>Udgifter</span></div><div class="chart" id="chIE"></div></div>
@@ -702,6 +703,7 @@ function bufferCard(b, c){
     ${short > 0 && !isRec(b, c.minM) ? (() => { const from = Math.max(0, (b.rec || []).findIndex(x => !x)), n = c.minM - from + 1, per = Math.ceil(short / Math.max(1, n) / 10) * 10;
       return `<div class="banner warn">Saldoen kommer ned på <b>${kr(c.min)}</b> i ${MONL[c.minM]} – ${kr(short)} under bufferen på ${kr(pl.buf)}. Det kan dækkes ved at hæve de faste overførsler med ca. <b>${kr(per)}/md i alt</b> i ${n > 1 ? MONL[from] + '–' + MONL[c.minM] : MONL[c.minM]}, eller ved at lade lidt mere stå på kontoen ved årsskiftet.</div>`; })() : ''}
     <p style="margin:0;font-size:14px"><b>Ved årets udgang${rc < 12 ? ' (prognose)' : ''}:</b> ${pl.move > 0 ? `Behold ca. <b>${kr(pl.keep)}</b> som startsaldo for ${pl.relY}, så saldoen ikke kommer under ${kr(pl.buf)} i ${MONL[pl.relM]} ${pl.relY}. De resterende ca. <b>${kr(pl.move)}</b> kan flyttes til opsparing (fx buffer eller ferie).` : `Lad hele saldoen stå – der skal ca. ${kr(pl.keep)} til for at komme igennem ${MONL[pl.relM]} ${pl.relY} med ${kr(pl.buf)} i buffer.`}${pl.est ? ` <span class="muted">(Skønnet ud fra ${esc(b.year)}, da budget ${pl.relY} ikke findes endnu.)</span>` : ''}</p>
+    ${(sp => sp ? `<div class="banner ${sp.done ? '' : 'warn'}" style="margin-top:8px">${sp.done ? '✓' : '🏦'} ${kr(sp.amt)} er lagt ind som flyttet til ${esc(sp.to)} (${MONL[sp.tm]} ${sp.ty})${sp.done ? ' og overført i banken.' : ` – <b>husk overførslen i banken</b>. <button class="btn small primary" data-act="surplusDone" data-y="${esc(b.year)}">Gjort ✓</button>`}</div>` : pl.move >= 1000 ? `<div style="margin-top:8px"><button class="btn small primary" data-act="surplusMove" data-y="${esc(b.year)}">Flyt ${kr(pl.move)} til opsparing…</button></div>` : '')((S.hh.surplus || {})[b.year])}
     <p class="muted" style="font-size:12.5px;margin:6px 0 0">Sænk først de faste overførsler, hvis der er overskud ud over bufferen to år i træk – priserne stiger som regel året efter.</p></div>`;
 }
 function bufferModal(){
@@ -710,6 +712,76 @@ function bufferModal(){
     <div class="acts"><span class="sp"></span><button class="btn" data-act="close">Annuller</button><button class="btn primary" data-act="bfSave">Gem</button></div>`, () => {
     MODAL_ACTS = { bfSave(){ const v = parseNum($('#bfAmt').value); if (isNaN(v) || v < 0) return; S.hh = Object.assign({}, S.hh, {buffer: Math.round(v)}); saveHH(); closeModal(); render(); toast('Buffer gemt ✓'); } };
   });
+}
+/* Hvilket år skal et overskud flyttes for? December i år, eller januar–februar for sidste år */
+function surplusYear(){ const n = new Date(), m = n.getMonth(), y = n.getFullYear(); return m === 11 ? String(y) : m <= 1 ? String(y - 1) : null; }
+function surplusModal(y){
+  const b = S.years[y]; if (!b) return; const pl = bufferPlan(b, calc(b));
+  const ny = S.years[String(+y + 1)], ty0 = !isRec(b, 11) || !ny ? String(y) : String(+y + 1), tm0 = ty0 === String(y) ? 11 : 0;
+  const savs = yy => allLines(S.years[yy], (l, c) => c.type === 'savings' && !l.oneOff).map(x => x.l.name);
+  openModal(`<h2>Flyt overskud til opsparing</h2><p class="muted" style="margin:0 0 10px">Saldoen ultimo december ${esc(y)} er ca. ${kr(calc(b).endBal)}. Der skal blive ca. ${kr(pl.keep)} stående, så bufferen på ${kr(pl.buf)} holder i ${MONL[pl.relM]} ${pl.relY}.</p>
+    <div class="row2"><label class="field">Beløb (kr)<input class="inp num" id="spAmt" inputmode="decimal" value="${fmt(Math.max(0, pl.move))}"></label>
+    <label class="field">Til opsparing<select class="inp" id="spTo">${savs(ty0).map(n => `<option>${esc(n)}</option>`).join('')}</select></label></div>
+    <div class="row2" style="margin-top:8px"><label class="field">Budgetår<select class="inp" id="spY">${[String(y), ny ? String(+y + 1) : null].filter(Boolean).map(v => `<option ${v === ty0 ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+    <label class="field">Måned<select class="inp" id="spM">${MONL.map((m, i) => `<option value="${i}" ${i === tm0 ? 'selected' : ''}>${m}</option>`).join('')}</select></label></div>
+    <p class="muted" style="font-size:12.5px;margin:8px 0 0">Beløbet lægges ind som en engangspost under opsparing i budgettet, og Huskelisten minder jer om at lave overførslen i banken, indtil I trykker Gjort.</p>
+    <div class="acts"><span class="sp"></span><button class="btn" data-act="close">Annuller</button><button class="btn primary" data-act="spGo">Læg ind</button></div>`, () => {
+    MODAL_ACTS = { spGo(){ const amt = Math.round(parseNum($('#spAmt').value)), ty = $('#spY').value, tm = +$('#spM').value, to = $('#spTo').value.replace(/^overf(ø|oe)rt til\s*/i, ''); if (!amt || amt < 0 || !to) return;
+      const tb = S.years[ty], sc = tb.categories.find(c => c.type === 'savings'); if (!sc) { toast('Ingen opsparingskategori i ' + ty); return; }
+      const id = 'overskud-' + y; let ln = sc.lines.find(l => l.id === id);
+      if (!ln){ ln = {id, name: `Overskud ${y} flyttet til opsparing`, amounts: Array(12).fill(0), oneOff: true}; sc.lines.push(ln); }
+      ln.amounts[tm] = (+ln.amounts[tm] || 0) + amt; ln.note = `Til ${to}`; saveYear(ty);
+      S.hh = Object.assign({}, S.hh, {surplus: Object.assign({}, S.hh.surplus, {[y]: {amt, to, ty, tm, date: todayStr(), done: false}})}); saveHH();
+      closeModal(); render(); toast(`${kr(amt)} lagt ind – husk overførslen i banken`); } };
+  });
+}
+function transferLines(b){
+  const out = [];
+  for (const c of b.categories) for (const l of c.lines){ if (l.oneOff || !l.amounts.some(v => +v)) continue;
+    const dir = c.type === 'income' ? (/overf(ø|oe)r/i.test(l.name) ? 'in' : null) : c.type === 'savings' ? 'save' : /overf(ø|oe)r/i.test(l.name) ? 'out' : viaSalary(l) ? 'lon' : null;
+    if (dir) out.push({c, l, dir, ch: transferChanges(b, l)}); }
+  return out;
+}
+function transferChanges(b, l){
+  const pb = S.years[String(+b.year - 1)], ph = pb && findLineIn(pb, l.id); let cur = ph ? (ph.l.amounts.map(v => +v || 0).filter(v => v).slice(-1)[0] || null) : null; const ch = [];
+  l.amounts.forEach((v, m) => { v = +v || 0; if (!v) return; if (cur != null && v !== cur) ch.push({m, from: cur, to: v}); cur = v; });
+  return ch;
+}
+function transfersCard(b){
+  const list = transferLines(b); if (!list.length) return '';
+  const G = [['in', 'Fra lønkonti til budgetkontoen'], ['lon', 'Fra budgetkontoen til lønkontoen'], ['out', 'Fra budgetkontoen til andre konti'], ['save', 'Fra budgetkontoen til opsparing']];
+  const nCh = list.filter(x => x.ch.length).length;
+  const amt = x => { const sc = detectSchedule(x.l.amounts), first = x.l.amounts.map(v => +v || 0).find(v => v) || 0; return sc.f === 1 ? `${fmt(first)} kr/md` : `${fmt(first)} kr ${schedLabel(sc)}`; };
+  const row = x => `<div class="idea" style="padding:7px 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:170px">${esc(x.l.name)}</span><span class="num" style="font-weight:600;white-space:nowrap">${amt(x)}</span>
+    <span style="flex-basis:100%;display:flex;gap:6px;flex-wrap:wrap;font-size:12.5px">${x.ch.length ? x.ch.map(c => `<span class="flag ${c.to > c.from ? 'up' : 'dn'}">Fra ${MONL[c.m]}: ${fmt(c.from)} → ${fmt(c.to)}</span>`).join('') : `<span class="muted">Uændret${S.years[String(+b.year - 1)] ? ' fra ' + (+b.year - 1) : ''}</span>`}</span></div>`;
+  return `<div class="card" id="trCard"><h2>Faste overførsler i netbanken <span class="hint">${esc(b.year)}</span></h2>
+    ${nCh ? `<div class="banner warn"><b>${nCh} ${nCh > 1 ? 'overførsler' : 'overførsel'} skal rettes i banken</b> i ${esc(b.year)} – se de gule og røde mærker herunder.</div>` : `<p class="muted" style="margin:0 0 6px">Ingen af de faste overførsler ændrer sig i ${esc(b.year)}.</p>`}
+    ${G.map(([k, t]) => { const g = list.filter(x => x.dir === k); return g.length ? `<h4 style="margin:10px 0 2px">${t}</h4>${g.map(row).join('')}` : ''; }).join('')}
+    <p class="muted" style="font-size:12.5px;margin:8px 0 0">Poster der trækkes fra lønkontoen, markeres i postens indstillinger (“Trækkes fra lønkontoen”).</p></div>`;
+}
+function yearEndState(){
+  const n = new Date(), m = n.getMonth(), Y = m >= 10 ? n.getFullYear() : m === 0 ? n.getFullYear() - 1 : null; if (Y == null) return null;
+  const b = S.years[String(Y)]; if (!b) return null; const nb = S.years[String(Y + 1)], man = ((S.hh.yearEnd || {})[Y]) || {};
+  const pl = bufferPlan(b, calc(b)), sp = (S.hh.surplus || {})[Y];
+  const nbTr = nb ? transferLines(nb).filter(x => x.ch.some(c => c.m === 0)).length : 0;
+  const insJF = insLines(b).filter(({l}) => { const mm = (S.ins.lines || {})[l.id]; return mm && (+mm.renewal === 1 || +mm.renewal === 2) && viaOf(l) === 'selskab' && sum(l.amounts); }).map(({l}) => l.name);
+  const kids = (S.hh.children || []).map(k => childLineFor(b, k.name)).filter(Boolean), kidsOk = kids.every(h => knownChange(h.l, Y + 1));
+  const items = [
+    {k: 'rec', t: `Afstem december ${Y}`, done: isRec(b, 11), act: `<button class="btn small" data-act="yeGo" data-y="${Y}" data-t="afstem">Afstem</button>`},
+    {k: 'draft', t: `Godkend budget ${Y + 1}`, done: !!nb && !nb.draft, act: nb ? `<button class="btn small" data-act="gotoYear" data-y="${Y + 1}">Gennemse</button>` : `<button class="btn small" data-act="newYear">Opret</button>`},
+    {k: 'tr', t: `Ret de faste overførsler i netbanken til ${Y + 1}${nbTr ? ` – ${nbTr} ændres fra januar` : ''}`, man: true, done: !!man.tr, act: nb ? `<button class="btn small ghost" data-act="yeGo" data-y="${Y + 1}" data-t="oversigt" data-h="trCard">Vis</button>` : ''},
+    {k: 'sp', t: pl.move >= 1000 || sp ? `Flyt overskud ud over bufferen${sp ? ` – ${kr(sp.amt)} til ${sp.to}` : ` – ca. ${kr(pl.move)}`} og lav overførslen i banken` : 'Overskud: intet at flytte – lad saldoen stå', done: sp ? !!sp.done : pl.move < 1000, act: sp && !sp.done ? `<button class="btn small primary" data-act="surplusDone" data-y="${Y}">Gjort ✓</button>` : !sp && pl.move >= 1000 ? `<button class="btn small primary" data-act="surplusMove" data-y="${Y}">Flyt</button>` : ''},
+    {k: 'ins', t: insJF.length ? `Tjek forsikringer med hovedforfald i januar–februar: ${insJF.join(', ')}` : 'Ingen selskabsforsikringer med hovedforfald i januar–februar', man: !!insJF.length, done: !insJF.length || !!man.ins, act: insJF.length ? '<a class="btn small ghost" href="#forsikringer">Vis</a>' : ''},
+    {k: 'kids', t: kids.length ? `Notér nye satser for børne- og ungeydelse i ${Y + 1}` : 'Ingen børneydelser at tjekke', done: kidsOk, act: kids.length && !kidsOk ? `<button class="btn small ghost" data-act="yeGo" data-y="${Y}" data-t="oversigt">Vis</button>` : ''}
+  ];
+  return {y: Y, items, left: items.filter(i => !i.done).length};
+}
+function yearEndCard(){
+  const st = yearEndState(); if (!st || (S.year !== String(st.y) && S.year !== String(st.y + 1))) return '';
+  const done = st.items.length - st.left;
+  return `<div class="card"><h2>Årsskifte ${st.y} → ${st.y + 1} <span class="hint">${done}/${st.items.length} klaret</span></h2>
+    ${st.items.map(i => `<div class="idea" style="padding:7px 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap">${i.man ? `<input type="checkbox" data-act="yeCheck" data-y="${st.y}" data-k="${i.k}" ${i.done ? 'checked' : ''} aria-label="${esc(i.t)}" style="width:18px;height:18px">` : `<span aria-hidden="true" style="width:18px;text-align:center">${i.done ? '✅' : '⬜'}</span>`}<span style="flex:1;min-width:200px;${i.done ? 'color:var(--ink-3);text-decoration:line-through' : ''}">${esc(i.t)}</span>${i.done ? '' : i.act}</div>`).join('')}
+    <p class="muted" style="font-size:12.5px;margin:6px 0 0">Punkter med ✅ krydses af automatisk. Sæt selv flueben ved dem, I har gjort i banken.</p></div>`;
 }
 function saldoSummary(b, c){
   const neg = c.end.map((v, m) => v < 0 ? m : -1).filter(m => m >= 0), big = topExp(b, c.minM);
@@ -1328,6 +1400,7 @@ function lineModal(cid, lid, opts = {}){
         lmDelete(){ confirmModal(`Slet "${esc(l.name)}" fra ${esc(S.year)}?`, 'Slet', () => { cat.lines = cat.lines.filter(x => x.id !== l.id); const bb = B(); if (bb.linked){ bb.removed = bb.removed || []; bb.removed.push(l.id); } saveYear(); render(); }); },
         lmSave(){
           const name = $('#lmName').value.trim(); if (!name){ $('#lmName').focus(); return; }
+          const oldNote = isNew ? '' : (l.note || '');
           const target = isNew ? {id: uniqueLineId(name)} : l;
           const na = cur(); if (!isNew) na.forEach((v, m) => { if (isRec(B(), m) && v !== (+l.amounts[m] || 0)) keepPlan(target, m); });
           Object.assign(target, {name, amounts: na});
@@ -1342,7 +1415,10 @@ function lineModal(cid, lid, opts = {}){
           else { if ((target.endDate || target.ends) && !isNew) Object.keys(S.years).filter(y => +y > +S.year).forEach(y => { const yb = S.years[y]; if (yb.removed && yb.removed.includes(target.id)){ yb.removed = yb.removed.filter(x => x !== target.id); saveYear(y); } }); if (target.endDate || target.ends){ if (target.endBackup) target.endBackup.forEach((v, m) => { if (!isRec(B(), m) && !+target.amounts[m]) target.amounts[m] = v; }); } delete target.endDate; delete target.freedTo; delete target.ends; delete target.endBackup; }
           if (!isNew) propagateEnd(target);
           if (isNew) cat.lines.push(target);
-          saveYear(); closeModal(); render();
+          saveYear();
+          /* Noten følger med til næste års budget, hvis den ikke er rettet dér */
+          if (!isNew && note !== oldNote){ const ny = String(+S.year + 1), nb = S.years[ny], hh = nb && findLineIn(nb, target.id); if (hh && (hh.l.note || '') === oldNote){ if (note) hh.l.note = note; else delete hh.l.note; saveYear(ny); } }
+          closeModal(); render();
         }
       };
     });
@@ -1849,6 +1925,11 @@ function reminderItems(b){
   { const mk = chgMissing(); if (mk) items.push(['🔌', `Notér opladning for ${ymNice(mk)} i Ladeaftale-tjek`, 'act', 'chgAdd']); const sm = chgSummary(); if (sm && sm.diff > chgP().threshold) items.push(['🔌', `${chgP().provider} koster ca. ${kr(sm.diff)} mere om året end ${sm.bestName.toLowerCase()} – se Ladeaftale-tjek`, 'href', '#el']); }
   { const cu = cleanupCandidates(b).filter(x => x.def).length; if (cu && !b.cleanSeen) items.push(['🧹', `${cu} post${cu > 1 ? 'er' : ''} uden beløb kan ryddes op`, 'act', 'cleanup']); }
   for (const x of childEvents(b)) if (x.y === +b.year + 1 && x.hit && !knownChange(x.hit.l, x.y) && x.ev !== 'stop' && (new Date().getFullYear() === +b.year)) items.push(['👧', `${x.k.name} fylder ${x.age} i ${x.y} – notér den nye ydelse`, 'act', 'childKnownR:' + x.hit.c.id + ':' + x.hit.l.id + ':' + x.ev + ':' + (x.bm != null ? x.bm + 2 : 1)]);
+  { const sy = surplusYear(), rec = sy && ((S.hh.surplus || {})[sy]); const sb = sy && S.years[sy];
+    if (rec && !rec.done) items.unshift(['🏦', `Husk at overføre ${kr(rec.amt)} fra budgetkontoen til ${rec.to} i banken (${MONL[rec.tm]} ${rec.ty}) – tryk Gjort, når det er overført`, 'btn', 'surplusDone|Gjort ✓|' + sy]);
+    else if (sb && !rec){ const pl = bufferPlan(sb, calc(sb)); if (pl.move >= 1000) items.unshift(['💰', `Ca. ${kr(pl.move)} af overskuddet for ${sy} kan flyttes fra budgetkontoen til opsparing – bufferen på ${kr(pl.buf)} holder stadig`, 'btn', 'surplusMove|Flyt|' + sy]); } }
+  { const ye = yearEndState(); if (ye && ye.left) items.push(['🗓', `Årsskifte ${ye.y} → ${ye.y + 1}: ${ye.left} punkt${ye.left > 1 ? 'er' : ''} mangler på tjeklisten`, 'href', '#oversigt']); }
+  { const sm = chgSummary(), st = chgStreak(); if (sm && sm.diff <= chgP().threshold && st >= 6) items.push(['⚡', `${sm.bestName} har været billigere end ${chgP().provider} ${st} måneder i træk – overvej at skifte ladeaftale`, 'href', '#el']); }
   const pend = b.linked ? pendingFromPrev(S.year).length : 0;
   if (pend) items.push(['🔄', `${pend} ændring${pend > 1 ? 'er' : ''} fra ${+S.year - 1} venter på din godkendelse`, 'act', 'syncReview']);
   const nx = S.years[String(+b.year + 1)];
@@ -1859,7 +1940,7 @@ const REM_LOW = ['🧹', '📋', '🔌', '🔄'];
 function remindersHtml(b){
   const all = reminderItems(b); if (!all.length) return '';
   const hi = all.filter(x => !REM_LOW.includes(x[0])), lo = all.filter(x => REM_LOW.includes(x[0])), items = hi.concat(lo), show = Math.max(4, hi.length), more = items.length - show;
-  const row = ([ic, t, k, v]) => `<div class="idea" style="padding:8px 0;display:flex;gap:10px;align-items:center"><span aria-hidden="true">${ic}</span><span style="flex:1">${esc(t)}</span>${k === 'href' ? `<a class="btn small" href="${v}">Åbn</a>` : k === 'year' ? `<button class="btn small" data-act="gotoYearReview" data-y="${v}">Gennemse</button>` : k === 'year2' ? `<button class="btn small" data-act="gotoYear" data-y="${v}">Gennemse</button>` : String(v).startsWith('childKnownR:') ? (p => `<button class="btn small" data-act="childKnown" data-c="${p[1]}" data-l="${p[2]}" data-ev="${p[3]}" data-m="${p[4]}">Notér</button>`)(String(v).split(':')) : `<button class="btn small" data-act="${v}">Åbn</button>`}</div>`;
+  const row = ([ic, t, k, v]) => `<div class="idea" style="padding:8px 0;display:flex;gap:10px;align-items:center"><span aria-hidden="true">${ic}</span><span style="flex:1">${esc(t)}</span>${k === 'href' ? `<a class="btn small" href="${v}">Åbn</a>` : k === 'year' ? `<button class="btn small" data-act="gotoYearReview" data-y="${v}">Gennemse</button>` : k === 'year2' ? `<button class="btn small" data-act="gotoYear" data-y="${v}">Gennemse</button>` : String(v).startsWith('childKnownR:') ? (p => `<button class="btn small" data-act="childKnown" data-c="${p[1]}" data-l="${p[2]}" data-ev="${p[3]}" data-m="${p[4]}">Notér</button>`)(String(v).split(':')) : k === 'btn' ? (p => `<button class="btn small primary" data-act="${p[0]}" data-y="${p[2] || ''}">${esc(p[1])}</button>`)(String(v).split('|')) : `<button class="btn small" data-act="${v}">Åbn</button>`}</div>`;
   return `<div class="card"><h2>Huskeliste${items.length > 1 ? ` <span class="hint">${items.length} punkter</span>` : ''}</h2>${items.slice(0, show).map(row).join('')}${more > 0 ? `<details class="fold rem-more"><summary>${more} mindre vigtig${more > 1 ? 'e' : 't'}</summary>${items.slice(show).map(row).join('')}</details>` : ''}</div>`;
 }
 
@@ -2191,13 +2272,18 @@ function chgSummary(){
   const lastSub = +(((S.chg || {}).months || {})[rows[n - 1].k] || {}).sub || 849, fc = lastSub + Math.round(rows.reduce((a, r) => a + r.tillaeg, 0) / n);
   return {rows, n, clever, alt, you, best, diff, kwh, pub, till3, fc, bestName: alt <= you ? 'Betal pr. kWh hos andet selskab' : 'Clever You'};
 }
+function chgStreak(){
+  const sm = chgSummary(); if (!sm) return 0; const useAlt = sm.alt <= sm.you; let n = 0;
+  for (let i = sm.rows.length - 1; i >= 0; i--){ const r = sm.rows[i]; if (r.clever > (useAlt ? r.alt : r.you)) n++; else break; }
+  return n;
+}
 function chgTrend(sm){
   /* Advarer når alternativet har været billigst de seneste 3 måneder i træk, selv om 12-måneders summen stadig ser fin ud. */
   const P = chgP(), last = sm.rows.slice(-3); if (last.length < 3 || sm.diff > P.threshold) return null;
   const useAlt = sm.alt <= sm.you, d = last.map(r => r.clever - (useAlt ? r.alt : r.you));
   if (d.some(x => x <= 0)) return null;
   const perMd = d.reduce((a, b) => a + b, 0) / d.length;
-  return {n: last.length, perMd, perYr: perMd * 12, name: useAlt ? 'betaling pr. kWh hos andet selskab' : 'Clever You'};
+  return {n: Math.max(last.length, chgStreak()), perMd, perYr: perMd * 12, name: useAlt ? 'betaling pr. kWh hos andet selskab' : 'Clever You'};
 }
 function chgMissing(){ const now = new Date(); if (now.getDate() < 25) now.setMonth(now.getMonth() - 1); const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1), k = ymKey(prev.getFullYear(), prev.getMonth()); const ms = (S.chg || {}).months || {}; return Object.keys(ms).length && !ms[k] ? k : null; }
 function chgCard(){
@@ -2867,6 +2953,10 @@ const ACTS = {
   useNoteEnd(t){ const hit = findLineIn(B(), t.dataset.l); if (!hit) return; hit.l.endDate = t.dataset.v; applyEndToYear(B(), hit.l); propagateEnd(hit.l); saveYear(); render(); toast('Slutdato sat: ' + ymLabel(t.dataset.v)); },
   childEnd(t){ const hit = findLineIn(B(), t.dataset.l); if (!hit) return; hit.l.endDate = t.dataset.v; applyEndToYear(B(), hit.l); propagateEnd(hit.l); saveYear(); render(); toast(hit.l.name + ' slutter efter ' + ymLabel(t.dataset.v) + ' – ret i posten, hvis datoen ikke passer'); },
   bufferEdit(){ bufferModal(); },
+  surplusMove(t){ surplusModal(t.dataset.y || S.year); },
+  surplusDone(t){ const y = t.dataset.y || S.year, r = (S.hh.surplus || {})[y]; if (!r) return; S.hh = Object.assign({}, S.hh, {surplus: Object.assign({}, S.hh.surplus, {[y]: Object.assign({}, r, {done: true, doneDate: todayStr()})})}); saveHH(); render(); toast('Overførslen er markeret som gjort ✓'); },
+  yeCheck(t){ const y = t.dataset.y, k = t.dataset.k, ye = Object.assign({}, S.hh.yearEnd), cur = Object.assign({}, ye[y]); if (t.checked) cur[k] = todayStr(); else delete cur[k]; ye[y] = cur; S.hh = Object.assign({}, S.hh, {yearEnd: ye}); saveHH(); render(); },
+  yeGo(t){ S.year = t.dataset.y; store.set('budget.year', S.year); S.tab = t.dataset.t || 'oversigt'; history.replaceState(null, '', '#' + S.tab); render(); if (t.dataset.h) setTimeout(() => { const e = document.getElementById(t.dataset.h); if (e) e.scrollIntoView({behavior: 'smooth', block: 'start'}); }, 60); },
   childKnown(t){ openChildKnown(t.dataset.c, t.dataset.l, t.dataset.ev, +t.dataset.m); }, nyKnown(){ closeModal(); knownModal(); },
   revOpen(){ reviewModal(); }, revSnooze(){ snoozeModal(); }, revSetSwitch(){ setSwitchModal(); },
   csv(){ $('#csvIn').click(); },

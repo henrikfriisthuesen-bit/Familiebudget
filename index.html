@@ -90,6 +90,7 @@ main{flex:1;min-width:0;padding:18px 18px 40px;max-width:1280px;margin:0 auto;wi
   nav.tabs{position:fixed;bottom:0;left:0;right:0;z-index:30;background:var(--surface);border-top:1px solid var(--line);
     padding:6px calc(env(safe-area-inset-right) + 4px) calc(env(safe-area-inset-bottom) + 6px) calc(env(safe-area-inset-left) + 4px);justify-content:space-around}
   nav.tabs button{flex-direction:column;gap:2px;font-size:11px;padding:4px 2px;flex:1;min-width:0}
+  @media (max-width:400px){nav.tabs button{font-size:10px;letter-spacing:-.2px;padding:4px 0}}
   main{padding:14px calc(env(safe-area-inset-right) + 12px) calc(env(safe-area-inset-bottom) + 90px) calc(env(safe-area-inset-left) + 12px)}
   .hide-m{display:none!important}
   .brand small{max-width:120px}
@@ -562,9 +563,10 @@ const ICONS = {
   besparelser:'<path d="M12 3v18M16.5 7.5c-.8-1.3-2.5-2-4.5-2-2.5 0-4.5 1.3-4.5 3.2 0 4.3 9 2.3 9 6.6 0 1.9-2 3.2-4.5 3.2-2.1 0-3.9-.8-4.7-2.2" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"/>',
   forsikringer:'<path d="M12 3l7.5 3v5.5c0 4.6-3.2 8.3-7.5 9.5-4.3-1.2-7.5-4.9-7.5-9.5V6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 12l2 2 4-4" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',
   afstem:'<path d="M9 5h10M9 12h10M9 19h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/><path d="M3.5 5l1.5 1.5L7.5 4M3.5 12l1.5 1.5 2.5-2.5M3.5 19l1.5 1.5 2.5-2.5" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',
+  el:'<path d="M13 2.5L5 13.5h6l-1 8 8-11h-6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>',
   ideer:'<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1.1 2V16h5v-.2c.1-.8.5-1.5 1.1-2A6 6 0 0 0 12 3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>'
 };
-const TABS = [['oversigt','Oversigt','Oversigt'],['budget','Budget','Budget'],['afstem','Afstem','Afstem'],['besparelser','Besparelser','Spar'],['forsikringer','Forsikringer','Forsikring'],['ideer','Idéer','Idéer']];
+const TABS = [['oversigt','Oversigt','Oversigt'],['budget','Budget','Budget'],['afstem','Afstem','Afstem'],['besparelser','Besparelser','Spar'],['el','El og opladning','El'],['forsikringer','Forsikringer','Forsikring'],['ideer','Idéer','Idéer']];
 function renderShell(){
   $('#tabs').innerHTML = TABS.map(([id, n, sh]) => `<button data-tab="${id}" ${S.tab === id ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24">${ICONS[id]}</svg><span class="tl-l">${n}</span><span class="tl-s">${sh}</span></button>`).join('');
   const ys = Object.keys(S.years).sort();
@@ -589,7 +591,7 @@ function render(){
   const banner = S.dbState === 'none' ? '<div class="banner err">Denne visning kan ikke gemme ændringer. Åbn appen på claude.ai for at gemme.</div>'
     : S.dbState === 'slow' ? '<div class="banner err">Kan ikke nå databasen lige nu – tallene kan være forældede.</div>'
     : S.dbState === 'error' ? '<div class="banner err">Forbindelsen til databasen blev afbrudt. Genindlæs siden.</div>' : '';
-  const views = {oversigt:vOverview, budget:vBudget, afstem:vReconcile, besparelser:vSavings, forsikringer:vInsurance, ideer:vIdeas};
+  const views = {oversigt:vOverview, budget:vBudget, afstem:vReconcile, besparelser:vSavings, el:vEl, forsikringer:vInsurance, ideer:vIdeas};
   v.innerHTML = banner + views[S.tab]();
   afterRender();
 }
@@ -631,7 +633,7 @@ function vOverview(){
     ${tile('Afstemt', rc + '/12 mdr.', rc ? 'afvigelse ift. budget ' + (devRes >= 0 ? '+' : '') + kr(devRes) : '<a href="#afstem">Afstem første måned</a>')}
     ${tile('Månedlig overførsel', kr(needM), 'behov · I overfører ' + kr(avgInc))}
   </div>`;
-  h += draftBanner(b) + adviceHtml(b) + remindersHtml(b) + totalCard(b, c) + goalsHtml(b) + endingCard(b) + childCard(b);
+  h += draftBanner(b) + adviceHtml(b) + remindersHtml(b) + totalCard(b, c) + bufferCard(b, c) + goalsHtml(b) + endingCard(b) + childCard(b);
   h += `<div class="grid2">
     <div class="card"><h2>Saldo ultimo måned <span class="hint">budgetkontoen efter alle betalinger</span></h2>${saldoSummary(b, c)}<div class="chart" id="chSaldo"></div></div>
     <div class="card"><h2>Indtægter og udgifter pr. måned</h2><div class="legend"><span><i style="background:var(--s1)"></i>Indtægter</span><span><i style="background:var(--s2)"></i>Udgifter</span></div><div class="chart" id="chIE"></div></div>
@@ -680,6 +682,35 @@ function wheel(b, c){
   }).join('')}</div>`;
 }
 function topExp(b, m, n = 3){ return allLines(b, (l, c) => c.type !== 'income').map(({l}) => ({n: l.name, v: +l.amounts[m] || 0})).filter(x => x.v > 0).sort((a, b2) => b2.v - a.v).slice(0, n); }
+const bufferAmt = () => +(S.hh && S.hh.buffer) || 5000;
+function bufferPlan(b, c){
+  const buf = bufferAmt(), ny = S.years[String(+b.year + 1)];
+  /* Hvor langt under startsaldoen når næste år (eller samme profil som i år, hvis næste år ikke findes)? */
+  let rel, relM, relY;
+  if (ny){ const c1 = calc(ny), st = startOf(ny); rel = c1.min - st; relM = c1.minM; relY = +b.year + 1; }
+  else { rel = c.min - startOf(b); relM = c.minM; relY = +b.year + 1; }
+  const keep = Math.max(0, Math.ceil((buf - Math.min(0, rel)) / 1000) * 1000), move = Math.floor((c.endBal - keep) / 1000) * 1000;
+  return {buf, keep, move, relM, relY, est: !ny};
+}
+function bufferCard(b, c){
+  const pl = bufferPlan(b, c), exp = c.expT, pct = exp ? c.res / exp * 100 : 0, lo = Math.round(exp * 0.01 / 1000) * 1000, hi = Math.round(exp * 0.02 / 1000) * 1000;
+  const short = pl.buf - c.min, rc = recCount(b);
+  const resTxt = c.res < 0 ? `<span class="st-crit">${kr(c.res)}</span> – året skal gå i plus` : pct < 1 ? `+${kr(c.res)} (${pct.toFixed(1).replace('.', ',')} % af udgifterne) – lidt lavt` : pct <= 3 ? `<span class="st-good">+${kr(c.res)} (${pct.toFixed(1).replace('.', ',')} %) ✓</span>` : `+${kr(c.res)} (${pct.toFixed(1).replace('.', ',')} %) – højere end nødvendigt`;
+  return `<div class="card"><h2 style="display:flex;gap:8px;align-items:center"><span style="flex:1">Buffer på budgetkontoen</span><button class="btn small ghost" data-act="bufferEdit">Ret buffer</button></h2>
+    <div class="tiles t3">${tile('Laveste saldo', `<span class="${c.min < pl.buf ? (c.min < 0 ? 'st-crit' : '') : 'st-good'}">${kr(c.min)}</span>`, 'i ' + MONL[c.minM] + ' · mål mindst ' + kr(pl.buf))}${tile('Årets resultat', `<span class="${c.res < 0 ? 'st-crit' : ''}">${c.res >= 0 ? '+' : ''}${kr(c.res)}</span>`, 'anbefalet 1–2 %: ' + kr(lo) + '–' + kr(hi))}${tile('Saldo ultimo december', kr(c.endBal), pl.move > 0 ? 'heraf kan ca. ' + kr(pl.move) + ' flyttes' : 'skal blive stående')}</div>
+    <p style="margin:0 0 6px;font-size:14px"><b>Resultat:</b> ${resTxt}.</p>
+    ${short > 0 && !isRec(b, c.minM) ? (() => { const from = Math.max(0, (b.rec || []).findIndex(x => !x)), n = c.minM - from + 1, per = Math.ceil(short / Math.max(1, n) / 10) * 10;
+      return `<div class="banner warn">Saldoen kommer ned på <b>${kr(c.min)}</b> i ${MONL[c.minM]} – ${kr(short)} under bufferen på ${kr(pl.buf)}. Det kan dækkes ved at hæve de faste overførsler med ca. <b>${kr(per)}/md i alt</b> i ${n > 1 ? MONL[from] + '–' + MONL[c.minM] : MONL[c.minM]}, eller ved at lade lidt mere stå på kontoen ved årsskiftet.</div>`; })() : ''}
+    <p style="margin:0;font-size:14px"><b>Ved årets udgang${rc < 12 ? ' (prognose)' : ''}:</b> ${pl.move > 0 ? `Behold ca. <b>${kr(pl.keep)}</b> som startsaldo for ${pl.relY}, så saldoen ikke kommer under ${kr(pl.buf)} i ${MONL[pl.relM]} ${pl.relY}. De resterende ca. <b>${kr(pl.move)}</b> kan flyttes til opsparing (fx buffer eller ferie).` : `Lad hele saldoen stå – der skal ca. ${kr(pl.keep)} til for at komme igennem ${MONL[pl.relM]} ${pl.relY} med ${kr(pl.buf)} i buffer.`}${pl.est ? ` <span class="muted">(Skønnet ud fra ${esc(b.year)}, da budget ${pl.relY} ikke findes endnu.)</span>` : ''}</p>
+    <p class="muted" style="font-size:12.5px;margin:6px 0 0">Sænk først de faste overførsler, hvis der er overskud ud over bufferen to år i træk – priserne stiger som regel året efter.</p></div>`;
+}
+function bufferModal(){
+  openModal(`<h2>Buffer på budgetkontoen</h2><p class="muted" style="margin:0 0 10px">Saldoen bør ikke komme under dette beløb i årets tungeste måned. Bruges til at beregne, hvor meget af et overskud der kan flyttes.</p>
+    <label class="field">Buffer (kr)<input class="inp num" id="bfAmt" inputmode="decimal" value="${fmt(bufferAmt())}"></label>
+    <div class="acts"><span class="sp"></span><button class="btn" data-act="close">Annuller</button><button class="btn primary" data-act="bfSave">Gem</button></div>`, () => {
+    MODAL_ACTS = { bfSave(){ const v = parseNum($('#bfAmt').value); if (isNaN(v) || v < 0) return; S.hh = Object.assign({}, S.hh, {buffer: Math.round(v)}); saveHH(); closeModal(); render(); toast('Buffer gemt ✓'); } };
+  });
+}
 function saldoSummary(b, c){
   const neg = c.end.map((v, m) => v < 0 ? m : -1).filter(m => m >= 0), big = topExp(b, c.minM);
   return `<p style="margin:-4px 0 8px;font-size:13.5px;color:var(--ink-2)">Laveste saldo <b class="${c.min < 0 ? 'st-crit' : ''}">${kr(c.min)}</b> i ${MONL[c.minM]}${big.length ? ` (bl.a. ${big.map(x => esc(x.n) + ' ' + fmt(x.v)).join(', ')})` : ''}. ${neg.length ? `<b>${neg.length} måned${neg.length > 1 ? 'er' : ''} i overtræk</b>: ${neg.map(m => MON[m]).join(', ')}.` : 'Ingen måneder i overtræk.'}</p>`;
@@ -1815,7 +1846,7 @@ function reminderItems(b){
   { const nowd = new Date(), py = String(nowd.getFullYear() - 1); if (nowd.getMonth() <= 1 && S.years[py] && !(S.years[py].reportSeen)) items.push(['📋', `Årsopgørelsen for ${py} er klar`, 'act', 'yearReport']); }
   { const nd = S.years[String(new Date().getFullYear() + 1)]; if (nd && nd.draft && String(+b.year) !== nd.year + '' ) items.push(['📝', `Udkast til budget ${nd.year} står klar – gennemse og godkend`, 'year2', String(nd.year)]); }
   { const nf = openFinds().length; if (nf) items.push(['🧾', `${nf} prisændring${nf > 1 ? 'er' : ''} fundet i jeres mails – gennemse`, 'act', 'finds']); }
-  { const mk = chgMissing(); if (mk) items.push(['🔌', `Notér opladning for ${ymNice(mk)} i Ladeaftale-tjek`, 'act', 'chgAdd']); const sm = chgSummary(); if (sm && sm.diff > chgP().threshold) items.push(['🔌', `${chgP().provider} koster ca. ${kr(sm.diff)} mere om året end ${sm.bestName.toLowerCase()} – se Ladeaftale-tjek`, 'href', '#besparelser']); }
+  { const mk = chgMissing(); if (mk) items.push(['🔌', `Notér opladning for ${ymNice(mk)} i Ladeaftale-tjek`, 'act', 'chgAdd']); const sm = chgSummary(); if (sm && sm.diff > chgP().threshold) items.push(['🔌', `${chgP().provider} koster ca. ${kr(sm.diff)} mere om året end ${sm.bestName.toLowerCase()} – se Ladeaftale-tjek`, 'href', '#el']); }
   { const cu = cleanupCandidates(b).filter(x => x.def).length; if (cu && !b.cleanSeen) items.push(['🧹', `${cu} post${cu > 1 ? 'er' : ''} uden beløb kan ryddes op`, 'act', 'cleanup']); }
   for (const x of childEvents(b)) if (x.y === +b.year + 1 && x.hit && !knownChange(x.hit.l, x.y) && x.ev !== 'stop' && (new Date().getFullYear() === +b.year)) items.push(['👧', `${x.k.name} fylder ${x.age} i ${x.y} – notér den nye ydelse`, 'act', 'childKnownR:' + x.hit.c.id + ':' + x.hit.l.id + ':' + x.ev + ':' + (x.bm != null ? x.bm + 2 : 1)]);
   const pend = b.linked ? pendingFromPrev(S.year).length : 0;
@@ -2259,6 +2290,10 @@ function chgParamsModal(){
   });
 }
 
+function vEl(){
+  const P = chgP();
+  return `<h1>El og opladning</h1><p class="sub">${esc(P.provider)} (ladeabonnement) og ${esc(P.elProvider)} (elregning). Tallene hentes hver måned fra jeres mails af en planlagt opgave – eller tilføjes med “+ Tilføj måned”.</p>` + chgCard();
+}
 function vSavings(){
   const b = B(), items = analyze(b), t = svTotals(items);
   const manual = Object.entries(S.sv.items).filter(([id]) => id.startsWith('manual:'));
@@ -2268,7 +2303,6 @@ function vSavings(){
     ${tile('Målbart potentiale', kr(t.pot), 'pr. år · kun forslag med beløb')}
     ${tile('Realiseret', `<span data-sv="real">${kr(t.real)}</span>`, 'pr. år · fra gennemførte')}
   </div>`;
-  h += chgCard();
   h += `<div class="card"><h2>Forslag til ${esc(S.year)}</h2>${items.map(it => svRow(it)).join('') || '<p class="muted">Ingen forslag lige nu – flot!</p>'}
     ${manual.map(([id, st]) => svRow({id, icon: '✍', title: st.title, text: st.text || '', pot: st.pot || null, manual: true})).join('')}
     <div style="padding-top:12px"><button class="btn small" data-act="addSv">+ Tilføj egen besparelse</button></div></div>`;
@@ -2832,6 +2866,7 @@ const ACTS = {
   cleanup(){ cleanupModal(); }, children(){ childrenModal(); },
   useNoteEnd(t){ const hit = findLineIn(B(), t.dataset.l); if (!hit) return; hit.l.endDate = t.dataset.v; applyEndToYear(B(), hit.l); propagateEnd(hit.l); saveYear(); render(); toast('Slutdato sat: ' + ymLabel(t.dataset.v)); },
   childEnd(t){ const hit = findLineIn(B(), t.dataset.l); if (!hit) return; hit.l.endDate = t.dataset.v; applyEndToYear(B(), hit.l); propagateEnd(hit.l); saveYear(); render(); toast(hit.l.name + ' slutter efter ' + ymLabel(t.dataset.v) + ' – ret i posten, hvis datoen ikke passer'); },
+  bufferEdit(){ bufferModal(); },
   childKnown(t){ openChildKnown(t.dataset.c, t.dataset.l, t.dataset.ev, +t.dataset.m); }, nyKnown(){ closeModal(); knownModal(); },
   revOpen(){ reviewModal(); }, revSnooze(){ snoozeModal(); }, revSetSwitch(){ setSwitchModal(); },
   csv(){ $('#csvIn').click(); },

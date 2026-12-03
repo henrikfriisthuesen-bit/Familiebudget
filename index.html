@@ -1813,8 +1813,14 @@ function goalModal(id){
 const DOC_TYPES = {pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', csv: 'text/csv', txt: 'text/plain', json: 'application/json', md: 'text/markdown'};
 function docsHtml(lid){
   const list = (S.docs.lines || {})[lid] || [];
-  return `<div class="box" id="docbox-${lid}"><h4>Dokumenter</h4>${list.map((d, i) => `<div class="docrow"><span aria-hidden="true">${/pdf/.test(d.type) ? '📄' : /image/.test(d.type) ? '🖼' : '📎'}</span>${S.assets && S.assets.resolve ? `<a href="#" data-act="openDoc" data-l="${lid}" data-i="${i}">${esc(d.name)}</a>` : `<a href="/_blob/${esc(d.id)}" target="_blank" rel="noopener">${esc(d.name)}</a>`}<span class="muted" style="font-size:12px;flex:1">${d.size ? Math.max(1, Math.round(d.size / 1024)) + ' KB · ' : ''}${esc(d.date || '')}</span>${S.assets ? `<button class="btn ghost small danger" data-act="delDoc" data-l="${lid}" data-i="${i}">Slet</button>` : ''}</div>`).join('') || '<p class="muted" style="margin:0 0 6px;font-size:13px">Ingen dokumenter endnu – fx police, kontrakt eller kvittering.</p>'}
+  return `<div class="box" id="docbox-${lid}"><h4>Dokumenter</h4>${list.map((d, i) => `<div class="docrow"><span aria-hidden="true">${/pdf/.test(d.type) ? '📄' : /image/.test(d.type) ? '🖼' : '📎'}</span>${S.assets && S.assets.resolve ? `<a href="#" data-act="openDoc" data-l="${lid}" data-i="${i}">${esc(d.name)}</a>` : `<a href="/_blob/${esc(d.id)}" target="_blank" rel="noopener">${esc(d.name)}</a>`}<span class="muted" style="font-size:12px;flex:1">${d.size ? Math.max(1, Math.round(d.size / 1024)) + ' KB · ' : ''}${esc(d.date || '')}${docReadTag(lid, d)}</span>${S.assets ? `<button class="btn ghost small danger" data-act="delDoc" data-l="${lid}" data-i="${i}">Slet</button>` : ''}</div>`).join('') || '<p class="muted" style="margin:0 0 6px;font-size:13px">Ingen dokumenter endnu – fx police, kontrakt eller kvittering.</p>'}
     ${S.assets ? `<label class="btn small" style="margin-top:4px">📎 Vedhæft fil<input type="file" class="sr" data-docup="${lid}" accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.csv,.txt,.json,.md"></label>` : '<p class="muted" style="font-size:12.5px;margin:0">Dokumenter kan kun vedhæftes af ejeren af appen.</p>'}</div>`;
+}
+function docReadTag(lid, d){
+  const m = (S.ins.lines || {})[lid]; if (!m && !insLines(B()).some(x => x.l.id === lid)) return '';
+  const rd = m && m.docRead && m.docRead[d.id];
+  if (rd) return ` · <span class="st-good">✓ læst af Claude ${esc(dkDate(rd))}</span>`;
+  return String(d.id).startsWith('gh:') ? ' · <span>⏳ læses af Claude den 3. – eller skriv “læs mine policer”</span>' : ' · <span>kun gemt på denne enhed – slå GitHub-synk til, så Claude kan læse den</span>';
 }
 const refreshDocs = lid => { const el = $('#docbox-' + lid); if (el) el.outerHTML = docsHtml(lid); };
 async function uploadDoc(lid, file){
@@ -1837,7 +1843,7 @@ function payTerms(l){ const m = (S.ins.lines || {})[l.id] || {}; if (m.terms) re
   if (n >= 2 && idx.every((v, i) => !i || v === idx[i - 1] + 1)) return {t: 'Månedlig', inf: true};
   return {t: n >= 11 ? 'Månedlig' : n >= 4 ? 'Kvartalsvis' : n >= 2 ? 'Halvårlig' : 'Årlig', inf: true}; }
 const isMonthly = t => /m(å|aa)nedlig/i.test(t || '');
-const VIA = {selskab: 'Forsikringsselskab', bank: 'Bank', pension: 'Pension'};
+const VIA = {selskab: 'Forsikringsselskab', bank: 'Bank', pension: 'Pension', forening: 'Forening/medlemskab'};
 /* ---------- DÆKNINGSOVERBLIK (dobbeltdækning) ---------- */
 const RISKS = [
   {k: 'rejse', t: 'Rejse – sygdom og hjemtransport', re: /rejse/i, tip: 'Tjek hvad indboets rejsedækning, Sygeforsikring “danmark” og evt. kreditkort dækker. Dækker de sygdom og hjemtransport i de lande, I rejser til, kan en separat rejseforsikring måske undværes.'},
@@ -1855,10 +1861,9 @@ const coverData = () => Object.assign({ovr: {}, extra: []}, S.ins.cover || {});
 function coverSources(b){
   const out = [], cd = coverData();
   for (const {l} of insLines(b)){ if (!sum(l.amounts) || viaOf(l) === 'bank') continue; const m = (S.ins.lines || {})[l.id] || {};
-    const txt = [l.name, m.provider, m.coverage, m.details].filter(Boolean).join(' '); out.push({id: l.id, name: l.name + (m.provider ? ' (' + m.provider + ')' : ''), auto: RISKS.filter(r => r.re.test(txt)).map(r => r.k), car: /\bbil\b|bil:|bilforsikring/i.test(txt)}); }
-  /* Medlemskab af Sygeforsikring "danmark" findes i budgettet */
-  const dk = allLines(b, (l, c) => /syge?sikring danmark|sygeforsikring/i.test(l.name) && sum(l.amounts))[0];
-  if (dk && !cd.extra.some(x => /danmark/i.test(x.name))) out.push({id: 'm:danmark', name: dk.l.name + ' (medlemskab)', auto: ['rejse', 'sundhed'], typ: true});
+    const txt = [l.name, m.provider, m.coverage, m.details].filter(Boolean).join(' '), dk = viaOf(l) === 'forening' && /danmark/i.test(txt);
+    const auto = RISKS.filter(r => r.re.test(txt)).map(r => r.k); if (dk && !m.coverage) ['rejse', 'sundhed'].forEach(k => { if (!auto.includes(k)) auto.push(k); });
+    out.push({id: l.id, name: l.name + (m.provider ? ' (' + m.provider + ')' : '') + (dk ? ' (medlemskab)' : ''), auto, typ: dk && !m.coverage, car: /\bbil\b|bil:|bilforsikring/i.test(txt)}); }
   for (const x of cd.extra) out.push({id: 'x:' + x.id, name: x.name, auto: x.risks || [], extra: true});
   return out.map(s2 => Object.assign(s2, {risks: RISKS.map(r => r.k).filter(k => { const o = cd.ovr[s2.id + '|' + k]; return o != null ? o : s2.auto.includes(k); })}));
 }
@@ -1906,6 +1911,7 @@ function coverModal(){
   });
 }
 function viaOf(l){ const m = (S.ins.lines || {})[l.id] || {}; if (m.via) return m.via; const t = (l.name || '') + ' ' + (m.provider || '');
+  if (/syge?sikring danmark|sygeforsikring/i.test(t)) return 'forening';
   if (/danica|pension|pfa|velliv|sampension|industriens|akademiker ?pension|lærernes|pka\b|topdanmark liv/i.test(t)) return 'pension';
   if (/\bbank|banken|nykredit|jyske|nordea|danske bank|realkredit|totalkredit|spar nord|sydbank|arbejdernes/i.test(t)) return 'bank'; return 'selskab'; }
 const needsMonthly = l => viaOf(l) === 'selskab';
@@ -2529,7 +2535,8 @@ function nextPrice(l, year){
   if (mt && (!year || +mt[1] === +year)) return {monthly: parseNum(mt[2]), year: +mt[1], src: 'note'};
   return null;
 }
-function insLines(b){ return allLines(b, (l, c) => c.type === 'insurance'); }
+const insLike = (l, c) => c.type !== 'income' && (l.isIns != null ? !!l.isIns : /syge?sikring danmark|sygeforsikring/i.test(l.name || ''));
+function insLines(b){ return allLines(b, (l, c) => c.type === 'insurance' || insLike(l, c)); }
 function insPrice(l){ const i = info(l), np = nextPrice(l);
   const monthlyNow = i.nz.length === 12 || (i.nz.length >= 2 && i.nz[i.nz.length - 1] === i.nz[i.nz.length - 2] && i.nz[i.nz.length - 1] < i.base);
   const nowY = np ? np.monthly * (monthlyNow || i.nz.length >= 10 || (i.nz.length >= 2 && l.amounts[11] && l.amounts[10]) ? 12 : Math.max(1, i.nz.length)) : i.last * i.nz.length;

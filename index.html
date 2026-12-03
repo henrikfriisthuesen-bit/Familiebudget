@@ -1838,6 +1838,73 @@ function payTerms(l){ const m = (S.ins.lines || {})[l.id] || {}; if (m.terms) re
   return {t: n >= 11 ? 'Månedlig' : n >= 4 ? 'Kvartalsvis' : n >= 2 ? 'Halvårlig' : 'Årlig', inf: true}; }
 const isMonthly = t => /m(å|aa)nedlig/i.test(t || '');
 const VIA = {selskab: 'Forsikringsselskab', bank: 'Bank', pension: 'Pension'};
+/* ---------- DÆKNINGSOVERBLIK (dobbeltdækning) ---------- */
+const RISKS = [
+  {k: 'rejse', t: 'Rejse – sygdom og hjemtransport', re: /rejse/i, tip: 'Tjek hvad indboets rejsedækning, Sygeforsikring “danmark” og evt. kreditkort dækker. Dækker de sygdom og hjemtransport i de lande, I rejser til, kan en separat rejseforsikring måske undværes.'},
+  {k: 'afbestil', t: 'Afbestilling af rejser', re: /afbestil/i, tip: 'Afbestilling følger ofte med kreditkort eller rejseforsikring – betal den kun ét sted.'},
+  {k: 'sundhed', t: 'Sundhed og behandling', re: /sundheds(sikring|forsikring)|syge?sikring|sygeforsikring|fysioterap|kiropr|psykolog/i, tip: 'Tilskud (fx “danmark”) og behandling (sundhedsforsikring) overlapper delvist. Har I sundhedsforsikring via arbejde eller pension (se PensionsInfo.dk), er en privat måske overflødig.'},
+  {k: 'ulykke', t: 'Ulykke (fritid)', re: /ulykke/i, tip: 'Arbejdsulykker dækkes af arbejdsskadesikringen. Tjek PensionsInfo.dk for ulykkes- eller invaliditetsdækning via pension og fagforening.'},
+  {k: 'kritisk', t: 'Kritisk sygdom', re: /kritisk sygdom/i, tip: 'Kritisk sygdom følger ofte med pensionsordningen – tjek PensionsInfo.dk.'},
+  {k: 'idtyveri', t: 'ID-tyveri', re: /id-tyveri|identitetstyveri/i, tip: 'Lille beløb – men det skal kun betales ét sted.'},
+  {k: 'vejhjaelp', t: 'Vejhjælp', re: /vejhjælp/i, per: true, tip: 'Vejhjælp på hver bil er ikke dobbelt. Tjek om bilfabrikantens mobilitetsgaranti, FDM eller kreditkort også dækker.'},
+  {k: 'ansvar', t: 'Ansvar', re: /ansvar/i, ok: true, tip: 'Husejeransvar, privatansvar og bilens ansvar dækker forskellige ting – normalt ikke dobbelt.'},
+  {k: 'retshjaelp', t: 'Retshjælp', re: /retshjælp/i, ok: true, tip: 'Retshjælp følger gratis med i pakkerne og udbetales kun fra én – normalt ikke dobbelt.'}
+];
+const COVER_PRESETS = [['Sygeforsikring “danmark”', ['rejse', 'sundhed']], ['Kreditkort med rejseforsikring', ['rejse', 'afbestil']], ['Sundhedsforsikring via arbejde/pension', ['sundhed', 'kritisk']], ['FDM-medlemskab', ['vejhjaelp']], ['Fagforening', ['ulykke']]];
+const coverData = () => Object.assign({ovr: {}, extra: []}, S.ins.cover || {});
+function coverSources(b){
+  const out = [], cd = coverData();
+  for (const {l} of insLines(b)){ if (!sum(l.amounts) || viaOf(l) === 'bank') continue; const m = (S.ins.lines || {})[l.id] || {};
+    const txt = [l.name, m.provider, m.coverage, m.details].filter(Boolean).join(' '); out.push({id: l.id, name: l.name + (m.provider ? ' (' + m.provider + ')' : ''), auto: RISKS.filter(r => r.re.test(txt)).map(r => r.k), car: /\bbil\b|bil:|bilforsikring/i.test(txt)}); }
+  /* Medlemskab af Sygeforsikring "danmark" findes i budgettet */
+  const dk = allLines(b, (l, c) => /syge?sikring danmark|sygeforsikring/i.test(l.name) && sum(l.amounts))[0];
+  if (dk && !cd.extra.some(x => /danmark/i.test(x.name))) out.push({id: 'm:danmark', name: dk.l.name + ' (medlemskab)', auto: ['rejse', 'sundhed'], typ: true});
+  for (const x of cd.extra) out.push({id: 'x:' + x.id, name: x.name, auto: x.risks || [], extra: true});
+  return out.map(s2 => Object.assign(s2, {risks: RISKS.map(r => r.k).filter(k => { const o = cd.ovr[s2.id + '|' + k]; return o != null ? o : s2.auto.includes(k); })}));
+}
+function coverCard(b){
+  const src = coverSources(b); if (!src.length) return '';
+  const rows = RISKS.map(r => { const hit = src.filter(s2 => s2.risks.includes(r.k)); const nonCar = hit.filter(s2 => !s2.car);
+    const dbl = !r.ok && (r.per ? hit.some(s2 => s2.car) && nonCar.length >= 1 : hit.length >= 2); return {r, hit, dbl}; });
+  const nD = rows.filter(x => x.dbl).length;
+  const row = ({r, hit, dbl}) => `<div class="idea" style="padding:8px 0;display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap"><span aria-hidden="true" style="width:20px">${dbl ? '⚠' : hit.length ? '✓' : '–'}</span><div style="flex:1;min-width:200px"><b>${esc(r.t)}</b>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">${hit.length ? hit.map(s2 => `<span class="flag ${dbl ? 'up' : ''}">${esc(s2.name)}${s2.typ ? ' *' : ''}</span>`).join('') : '<span class="muted" style="font-size:12.5px">Ikke fundet i jeres policer</span>'}</div>
+    ${dbl || (r.ok && hit.length > 1) ? `<div class="muted" style="font-size:12.5px;margin-top:4px">${esc(r.tip)}</div>` : ''}</div></div>`;
+  return `<div class="card" id="coverCard"><h2 style="display:flex;gap:8px;align-items:center"><span style="flex:1">Dækningsoverblik <span class="hint">mulig dobbeltdækning</span></span><button class="btn small" data-act="coverEdit">Ret dækninger</button></h2>
+    ${nD ? `<div class="banner warn"><b>${nD} ${nD > 1 ? 'risici' : 'risiko'} er dækket flere steder</b> – tjek om I betaler dobbelt. Bankforsikringer er ikke med.</div>` : '<p class="muted" style="margin:0 0 6px">Ingen tegn på dobbeltdækning ud fra det, appen kender. Bankforsikringer er ikke med.</p>'}
+    ${rows.filter(x => x.dbl).map(row).join('')}
+    <details class="fold" ${nD ? '' : 'open'}><summary>Alle risici</summary>${rows.filter(x => !x.dbl).map(row).join('')}</details>
+    <details class="fold"><summary>Sådan undersøger I det</summary><ul style="margin:6px 0 0;padding-left:20px;font-size:13.5px;color:var(--ink-2)">
+      <li><b>PensionsInfo.dk</b> (MitID): viser forsikringer via pension og arbejdsplads – sundhed, kritisk sygdom, invaliditet.</li>
+      <li><b>danmark.dk</b>: hvad jeres medlemsgruppe giver på rejse og til behandlinger.</li>
+      <li><b>Forsikringsselskabet</b>: spørg præcist hvad fx indboets rejsedækning dækker (sygdom, hjemtransport, afbestilling, bagage, lande).</li>
+      <li><b>Netbanken</b>: tjek om jeres kreditkort har rejse- eller afbestillingsforsikring.</li>
+      <li>Tilføj medlemskaber og kort under <b>Ret dækninger</b>, så de kommer med i overblikket.</li></ul></details>
+    <p class="muted" style="font-size:12.5px;margin:6px 0 0">Appen læser dækningerne fra policeteksterne. Ret dem, hvis noget mangler eller er forkert. * = typisk dækning – tjek jeres egen.</p></div>`;
+}
+function coverModal(){
+  const b = B(), cd = coverData(); let src = coverSources(b);
+  const draw = () => { src = coverSources(b); $('#cvBody').innerHTML = src.map(s2 => `<div class="box" style="margin:8px 0"><div style="display:flex;gap:8px;align-items:center"><b style="flex:1">${esc(s2.name)}</b>${s2.extra ? `<button class="btn small ghost danger" data-act="cvDel" data-id="${esc(s2.id)}">Fjern</button>` : ''}</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">${RISKS.map(r => `<button class="chip ${s2.risks.includes(r.k) ? 'on' : ''}" data-act="cvTog" data-id="${esc(s2.id)}" data-k="${r.k}">${esc(r.t.split(' – ')[0])}</button>`).join('')}</div></div>`).join(''); };
+  openModal(`<h2>Ret dækninger</h2><p class="muted" style="margin:0 0 8px">Tryk på en risiko for at slå den til eller fra for policen. Tilføj medlemskaber, kort og forsikringer via arbejde, så de kommer med i sammenligningen.</p>
+    <div id="cvBody"></div>
+    <h4 style="margin:12px 0 6px">Tilføj</h4><div style="display:flex;gap:6px;flex-wrap:wrap">${COVER_PRESETS.map(([n], i) => `<button class="btn small" data-act="cvAdd" data-i="${i}">+ ${esc(n)}</button>`).join('')}</div>
+    <div class="row2" style="margin-top:8px"><label class="field">Andet (navn)<input class="inp" id="cvName" placeholder="fx Rejseforsikring via Mastercard"></label><div class="field" style="justify-content:flex-end"><button class="btn small" data-act="cvAddOwn">+ Tilføj</button></div></div>
+    <div class="acts"><span class="sp"></span><button class="btn primary" data-act="cvDone">Færdig</button></div>`, () => {
+    const save = () => { S.ins = Object.assign({}, S.ins, {cover: cd}); saveIns(); draw(); };
+    draw();
+    MODAL_ACTS = {
+      cvTog(t){ const s2 = src.find(x => x.id === t.dataset.id); if (!s2) return; const k = t.dataset.k, on = !s2.risks.includes(k);
+        if (s2.extra){ const x = cd.extra.find(e => 'x:' + e.id === s2.id); x.risks = on ? (x.risks || []).concat(k) : (x.risks || []).filter(r => r !== k); }
+        else { const key = s2.id + '|' + k; if (on === s2.auto.includes(k)) delete cd.ovr[key]; else cd.ovr[key] = on; }
+        save(); },
+      cvAdd(t){ const [n, r] = COVER_PRESETS[+t.dataset.i]; cd.extra = cd.extra.concat({id: uid(), name: n, risks: r.slice()}); save(); },
+      cvAddOwn(){ const n = $('#cvName').value.trim(); if (!n) return; cd.extra = cd.extra.concat({id: uid(), name: n, risks: []}); $('#cvName').value = ''; save(); },
+      cvDel(t){ cd.extra = cd.extra.filter(e => 'x:' + e.id !== t.dataset.id); save(); },
+      cvDone(){ closeModal(); render(); }
+    };
+  });
+}
 function viaOf(l){ const m = (S.ins.lines || {})[l.id] || {}; if (m.via) return m.via; const t = (l.name || '') + ' ' + (m.provider || '');
   if (/danica|pension|pfa|velliv|sampension|industriens|akademiker ?pension|lærernes|pka\b|topdanmark liv/i.test(t)) return 'pension';
   if (/\bbank|banken|nykredit|jyske|nordea|danske bank|realkredit|totalkredit|spar nord|sydbank|arbejdernes/i.test(t)) return 'bank'; return 'selskab'; }
@@ -2533,6 +2600,7 @@ function vInsurance(){
         <div style="text-align:right"><b class="num">${kr(q.yearly)}/år</b><div style="font-size:12.5px" class="${d > 0 ? 'st-good' : 'st-crit'}">${cur ? (d > 0 ? '▼ ' + kr(d) + ' billigere' : '▲ ' + kr(-d) + ' dyrere') : ''}</div>
         <div class="inline" style="justify-content:flex-end;margin-top:6px">${q.status !== 'valgt' && d > 0 && q.monthly !== 'nej' ? `<button class="btn small primary" data-act="useQuote" data-id="${q.id}">Skift til dette tilbud</button>` : ''}<button class="btn small" data-act="editQuote" data-id="${q.id}">Ret</button></div></div></div>`; }).join('') || '<p class="muted">Ingen tilbud endnu. Når I får et tilbud, så registrér det her – så regner appen besparelsen ud.</p>'}
     <div style="padding-top:10px"><button class="btn small" data-act="editQuote">+ Registrér tilbud</button></div></div>`;
+  h += coverCard(b);
   h += `<div class="card"><h2>Godt at vide om at skifte</h2><ul style="margin:0;padding-left:20px;color:var(--ink-2);font-size:14px">
     <li>De fleste forsikringer kan opsiges med mindst en måneds varsel til udløbet af forsikringsåret (hovedforfald). Mod gebyr kan de fleste opsiges med 30 dages varsel til udgangen af en måned.</li>
     <li>Opsiger I inden for det første forsikringsår, betaler I et ekstra gebyr.</li>
@@ -2956,7 +3024,7 @@ const ACTS = {
   cleanup(){ cleanupModal(); }, children(){ childrenModal(); },
   useNoteEnd(t){ const hit = findLineIn(B(), t.dataset.l); if (!hit) return; hit.l.endDate = t.dataset.v; applyEndToYear(B(), hit.l); propagateEnd(hit.l); saveYear(); render(); toast('Slutdato sat: ' + ymLabel(t.dataset.v)); },
   childEnd(t){ const hit = findLineIn(B(), t.dataset.l); if (!hit) return; hit.l.endDate = t.dataset.v; applyEndToYear(B(), hit.l); propagateEnd(hit.l); saveYear(); render(); toast(hit.l.name + ' slutter efter ' + ymLabel(t.dataset.v) + ' – ret i posten, hvis datoen ikke passer'); },
-  bufferEdit(){ bufferModal(); },
+  bufferEdit(){ bufferModal(); }, coverEdit(){ coverModal(); },
   surplusMove(t){ surplusModal(t.dataset.y || S.year); },
   surplusDone(t){ const y = t.dataset.y || S.year, r = (S.hh.surplus || {})[y]; if (!r) return; S.hh = Object.assign({}, S.hh, {surplus: Object.assign({}, S.hh.surplus, {[y]: Object.assign({}, r, {done: true, doneDate: todayStr()})})}); saveHH(); render(); toast('Overførslen er markeret som gjort ✓'); },
   yeCheck(t){ const y = t.dataset.y, k = t.dataset.k, ye = Object.assign({}, S.hh.yearEnd), cur = Object.assign({}, ye[y]); if (t.checked) cur[k] = todayStr(); else delete cur[k]; ye[y] = cur; S.hh = Object.assign({}, S.hh, {yearEnd: ye}); saveHH(); render(); },

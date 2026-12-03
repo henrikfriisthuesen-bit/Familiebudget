@@ -1360,6 +1360,7 @@ function lineModal(cid, lid, opts = {}){
       <div class="row3"><label class="field">Beløb pr. betaling<input class="inp num" id="qfAmt" inputmode="decimal" placeholder="0" value="${sc.amt ? kr0(sc.amt) : ''}"></label>
       <label class="field">Hyppighed<select class="inp" id="qfFreq">${FREQS.map(([v, t]) => `<option value="${v}" ${sc.f === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
       <label class="field">Første betaling i<select class="inp" id="qfStart">${MONL.map((m, i) => `<option value="${i}" ${sc.s === i ? 'selected' : ''}>${m}</option>`).join('')}</select></label></div>
+      <p class="banner warn" id="qfWarn" style="display:none;margin:8px 0 0">Du har skrevet et nyt beløb pr. betaling, men månederne er ikke ændret. Tryk <b>Udfyld hele året</b> eller <b>Brug ny pris</b>, og gem derefter.</p>
       <div class="inline" style="margin-top:8px"><button class="btn small" data-act="qfApply" title="Nulstiller året og indsætter beløbet efter hyppigheden">Udfyld hele året</button>
       <span class="muted" style="font-size:13px">eller ny pris fra</span><select class="inp" id="qfFrom" style="width:auto">${MONL.map((m, i) => `<option value="${i}" ${i === fromDef ? 'selected' : ''}>${m}</option>`).join('')}</select><button class="btn small" data-act="qfFromApply" title="Beholder månederne før og bruger det nye beløb efter hyppigheden fra den valgte måned">Brug ny pris</button></div>
       <details class="fold" style="margin-top:10px"><summary style="font-size:13.5px">Andre måder at udfylde på</summary>
@@ -1400,6 +1401,9 @@ function lineModal(cid, lid, opts = {}){
         lmDelete(){ confirmModal(`Slet "${esc(l.name)}" fra ${esc(S.year)}?`, 'Slet', () => { cat.lines = cat.lines.filter(x => x.id !== l.id); const bb = B(); if (bb.linked){ bb.removed = bb.removed || []; bb.removed.push(l.id); } saveYear(); render(); }); },
         lmSave(){
           const name = $('#lmName').value.trim(); if (!name){ $('#lmName').focus(); return; }
+          { const qa = parseNum($('#qfAmt').value), q0 = sc.amt ? parseNum(kr0(sc.amt)) : 0, months = cur(), untouched = months.every((v, m) => v === (+l.amounts[m] || 0));
+            if (qa && !isNaN(qa) && !months.some(v => v)) MODAL_ACTS.qfApply();
+            else if (!isNew && qa && !isNaN(qa) && qa !== q0 && untouched){ const w = $('#qfWarn'); if (w){ w.style.display = ''; w.scrollIntoView({behavior: 'smooth', block: 'center'}); } return; } }
           const oldNote = isNew ? '' : (l.note || '');
           const target = isNew ? {id: uniqueLineId(name)} : l;
           const na = cur(); if (!isNew) na.forEach((v, m) => { if (isRec(B(), m) && v !== (+l.amounts[m] || 0)) keepPlan(target, m); });
@@ -1620,7 +1624,7 @@ function newPostModal(opts = {}){
     <label class="field" id="npNameF" style="margin-top:10px">Navn på posten<input class="inp" id="npName" placeholder="fx Tandlæge" list="npNames"></label>
     <datalist id="npNames">${['Tandlæge', 'Gebyr', 'Reparation', 'Gave', 'Læge/medicin', 'Børnepasning', 'Ekstra indbetaling'].map(x => `<option value="${x}">`).join('')}</datalist>
     <label class="field" style="margin-top:10px;max-width:220px">Beløb pr. måned (kr)<input class="inp num" id="npAmt" inputmode="decimal" placeholder="0"></label>
-    <h4 style="margin:14px 0 6px;font-size:13px">I hvilke måneder?</h4><div id="npPick"></div>
+    <h4 style="margin:14px 0 6px;font-size:13px">I hvilke måneder?</h4><p class="banner warn" id="npWarn" style="display:none;margin:0 0 6px">Vælg mindst én måned herunder – fx “Hele året” – før posten kan tilføjes.</p><div id="npPick"></div>
     <label class="chk"><input type="checkbox" id="npOne" ${sel.size <= 1 ? 'checked' : ''}><span>Engangspost – tages ikke med, når næste års budget oprettes</span></label>
     <label class="chk"><input type="checkbox" id="npUnb" ${opts.unbudgeted ? 'checked' : ''}><span>Ikke budgetteret – vis beløbet som afvigelse i afstemningen</span></label>
     <label class="field" style="margin-top:8px">Note (valgfri)<input class="inp" id="npNote"></label>
@@ -1638,7 +1642,7 @@ function newPostModal(opts = {}){
     MODAL_ACTS = {
       mpChip(t){ mpHandle('mpChip', t, sel, b); draw(); }, mpSel(t){ mpHandle('mpSel', t, sel, b); draw(); },
       npGo(){ const amt = parseNum($('#npAmt').value), cat = findCat($('#npCat').value), kind = $('#npKindF').style.display === 'none' ? '__custom' : $('#npKind').value;
-        if (!sel.size){ toast('Vælg mindst én måned'); return; }
+        if (!sel.size){ const w = $('#npWarn'); w.style.display = ''; w.scrollIntoView({behavior: 'smooth', block: 'center'}); return; }
         if (kind !== '__custom'){
           let fl = cat.lines.find(x => norm(x.name) === norm(kind));
           if (!fl){ fl = {id: uniqueLineId(kind), name: kind, amounts: Array(12).fill(0), keepInReset: true}; cat.lines.push(fl); }

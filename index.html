@@ -2794,7 +2794,7 @@ function forskudItems(t){
     {k: 'kontingent', t: 'A-kasse og fagligt kontingent står på forskuddet (indberettes normalt automatisk)'},
     ty.commuteLater ? {k: 'befordring', t: `Kørsel tages med på årsopgørelsen for ${t.Y}`, auto: true} : {k: 'befordring', t: 'Befordringsfradrag er skrevet ind (eller I har under 24 km tur-retur)'},
     {k: 'bolig', t: 'Ejendomsværdiskat og grundskyld passer med jeres seneste vurdering'},
-    {k: 'andre', t: 'Andre fradrag er med: håndværkerfradrag (service/grøn), gaver til velgørenhed, underholdsbidrag'},
+    ty.otherLater ? {k: 'andre', t: `Håndværker- og servicefradrag m.m. tages med på årsopgørelsen for ${t.Y}`, auto: true} : {k: 'andre', t: 'Andre fradrag er med: håndværkerfradrag (service/grøn), gaver til velgørenhed, underholdsbidrag'},
     {k: 'gemt', t: `Forskudsopgørelsen for ${t.Y} er gemt på skat.dk`}
   ].map(i => Object.assign(i, {done: i.auto === false ? false : i.auto === true ? true : !!ch[i.k]}));
 }
@@ -2822,6 +2822,7 @@ function taxCard(Y){
     <h4 style="margin:12px 0 2px">Kørsel til arbejde</h4>
     ${t.ty.commuteLater ? `<div class="muted" style="font-size:12.5px">Venter til årsopgørelsen for ${Y} – appen minder jer om det i marts ${Y + 1}. <button class="btn small ghost" data-act="taxLaterOff" data-y="${Y}">Udfyld nu i stedet</button></div>` : t.ps.map(p => { const cm = (t.ty.commute || {})[p]; return `<div class="idea" style="padding:7px 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:170px"><b>${esc(p)}</b><div class="muted" style="font-size:12px">${cm && +cm.km ? `${fmt(cm.km)} km hver vej · ${fmt(cm.days)} arbejdsdage` : 'Ikke udfyldt'}</div></span><span class="num">${money(t.per[p].bef)}</span><button class="btn small ghost" data-act="taxCommute" data-p="${esc(p)}" data-y="${Y}">${cm ? 'Ret' : 'Udfyld'}</button></div>`; }).join('')}
     <h4 style="margin:12px 0 2px">Andre fradrag</h4>
+    ${t.ty.otherLater ? `<div class="muted" style="font-size:12.5px">Håndværker- og servicefradrag m.m. venter til årsopgørelsen for ${Y} – appen minder jer om det i marts ${Y + 1}. <button class="btn small ghost" data-act="taxLater" data-k="otherLater" data-v="0" data-y="${Y}">Skriv ind nu i stedet</button></div>` : `<button class="btn small ghost" data-act="taxLater" data-k="otherLater" data-v="1" data-y="${Y}" style="margin-bottom:4px">Venter til årsopgørelsen</button>`}
     ${others.map((o, i) => `<div class="idea" style="padding:7px 0;display:flex;gap:10px;align-items:center"><span style="flex:1">${esc(o.name)} <span class="muted" style="font-size:12px">· ${esc(o.person === 'begge' ? 'begge' : o.person)}</span></span><span class="num">${kr(+o.amount || 0)}</span><button class="btn small ghost danger" data-act="taxOtherDel" data-i="${i}" data-y="${Y}">Fjern</button></div>`).join('')}
     <button class="btn small" data-act="taxOther" data-y="${Y}" style="margin-top:4px">+ Tilføj fradrag</button>
     <h4 style="margin:14px 0 2px">Tjekliste</h4>
@@ -2840,6 +2841,9 @@ function aarsCard(Y){
     ${r.kind === 'rest' && r.amount > 1000 ? `<div class="banner warn" style="margin-top:8px">Restskat på ${kr(r.amount)} – ret forskudsopgørelsen for ${Y + 1}, så det ikke sker igen.</div>` : ''}
     <h4 style="margin:12px 0 2px">Kørsel til arbejde ${Y}</h4>${t.ty.commuteLater ? `<div class="banner warn" style="margin:4px 0">I ventede med kørslen til årsopgørelsen – skriv den ind her og på skat.dk.</div>` : ''}
     ${t.ps.map(p => { const cm = (t.ty.commute || {})[p]; return `<div class="idea" style="padding:7px 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:170px"><b>${esc(p)}</b><div class="muted" style="font-size:12px">${cm && +cm.km ? `${fmt(cm.km)} km hver vej · ${fmt(cm.days)} arbejdsdage` : 'Ikke udfyldt'}</div></span><span class="num">${t.per[p].bef ? kr(t.per[p].bef) : '–'}</span><button class="btn small ghost" data-act="taxCommute" data-p="${esc(p)}" data-y="${Y}">${cm ? 'Ret' : 'Udfyld'}</button></div>`; }).join('')}
+    <h4 style="margin:12px 0 2px">Håndværker-, service- og andre fradrag ${Y}</h4>${t.ty.otherLater ? `<div class="banner warn" style="margin:4px 0">I ventede med håndværker- og servicefradrag til årsopgørelsen – skriv dem ind her og på skat.dk (kun arbejdsløn, ikke materialer).</div>` : ''}
+    ${(t.ty.other || []).map((o, i) => `<div class="idea" style="padding:7px 0;display:flex;gap:10px;align-items:center"><span style="flex:1">${esc(o.name)} <span class="muted" style="font-size:12px">· ${esc(o.person === 'begge' ? 'begge' : o.person)}</span></span><span class="num">${kr(+o.amount || 0)}</span><button class="btn small ghost danger" data-act="taxOtherDel" data-i="${i}" data-y="${Y}">Fjern</button></div>`).join('')}
+    <button class="btn small" data-act="taxOther" data-y="${Y}" style="margin-top:4px">+ Tilføj fradrag</button>
     <div class="idea" style="padding:6px 0;display:flex;gap:10px;align-items:center;margin-top:6px"><input type="checkbox" data-act="taxCheck" data-k="aars" data-y="${Y}" ${ch.aars ? 'checked' : ''} style="width:18px;height:18px"><span style="flex:1">Årsopgørelsen er gennemgået og evt. rettet</span></div>
     ${docsHtml('skat-' + Y)}</div>`;
 }
@@ -2890,6 +2894,7 @@ function taxReminders(){
   const out = [], n = new Date(), m = n.getMonth(), Y = taxYear(), t = taxCalc(Y), items = forskudItems(t), left = items.filter(i => !i.done).length;
   if ((m >= 10 || m === 0) && left) out.push(['🏛', `Forskudsopgørelsen for ${Y} er åben – ${left} punkt${left > 1 ? 'er' : ''} mangler i Skat-tjekket`, 'href', '#ideer']);
   if (m >= 2 && m <= 4){ const ty = (taxData().years[n.getFullYear() - 1] || {}); if (!(ty.check || {}).aars) out.push(['🏛', `Årsopgørelsen for ${n.getFullYear() - 1} er klar på skat.dk – tjek den og upload den`, 'href', '#ideer']);
+    if (ty.otherLater && !(ty.other || []).length) out.push(['🏛', `Husk håndværker- og servicefradrag på årsopgørelsen for ${n.getFullYear() - 1} – I ventede med det til nu`, 'href', '#ideer']);
     if (ty.commuteLater && !Object.values(ty.commute || {}).some(c => +c.km)) out.push(['🏛', `Husk befordringsfradraget på årsopgørelsen for ${n.getFullYear() - 1} – I ventede med det til nu`, 'href', '#ideer']);
     const r = ty.result || {}; if (r.kind === 'rest' && +r.amount > 1000 && !((taxData().years[n.getFullYear()] || {}).check || {}).gemt) out.push(['🏛', `Restskat på ${kr(r.amount)} for ${n.getFullYear() - 1} – ret forskudsopgørelsen for ${n.getFullYear()}`, 'href', '#ideer']); }
   return out;
@@ -3175,6 +3180,7 @@ const ACTS = {
   bufferEdit(){ bufferModal(); }, coverEdit(){ coverModal(); },
   taxLoan(t){ taxModal('loan', t.dataset.y, t.dataset.l); }, taxCommute(t){ taxModal('commute', t.dataset.y, t.dataset.p); }, taxOther(t){ taxModal('other', t.dataset.y); }, taxParams(){ taxModal('params', taxYear()); },
   taxFree(t){ saveTax(td => { td.noInterest = Object.assign({}, td.noInterest); if (t.dataset.v === '0') delete td.noInterest[t.dataset.l]; else td.noInterest[t.dataset.l] = true; }); render(); },
+  taxLater(t){ const k = t.dataset.k; saveTax(td => { const ty = taxYearData(td, t.dataset.y); if (t.dataset.v === '1') ty[k] = true; else delete ty[k]; }); render(); },
   taxLaterOff(t){ saveTax(td => { delete taxYearData(td, t.dataset.y).commuteLater; }); render(); },
   taxOtherDel(t){ saveTax(td => { const ty = taxYearData(td, t.dataset.y); ty.other = (ty.other || []).filter((_, i) => i !== +t.dataset.i); }); render(); },
   taxCheck(t){ const k = t.dataset.k, on = t.checked; saveTax(td => { const ty = taxYearData(td, t.dataset.y); ty.check = Object.assign({}, ty.check); if (on) ty.check[k] = todayStr(); else delete ty.check[k]; }); render(); },

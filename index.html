@@ -565,9 +565,9 @@ const ICONS = {
   forsikringer:'<path d="M12 3l7.5 3v5.5c0 4.6-3.2 8.3-7.5 9.5-4.3-1.2-7.5-4.9-7.5-9.5V6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 12l2 2 4-4" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',
   afstem:'<path d="M9 5h10M9 12h10M9 19h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/><path d="M3.5 5l1.5 1.5L7.5 4M3.5 12l1.5 1.5 2.5-2.5M3.5 19l1.5 1.5 2.5-2.5" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',
   el:'<path d="M13 2.5L5 13.5h6l-1 8 8-11h-6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>',
-  ideer:'<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1.1 2V16h5v-.2c.1-.8.5-1.5 1.1-2A6 6 0 0 0 12 3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>'
+  ideer:'<path d="M6 3h9l3 3v15H6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 16l6-6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="9.5" cy="10.5" r="1.1" fill="currentColor"/><circle cx="14.5" cy="15.5" r="1.1" fill="currentColor"/>'
 };
-const TABS = [['oversigt','Oversigt','Oversigt'],['budget','Budget','Budget'],['afstem','Afstem','Afstem'],['besparelser','Besparelser','Spar'],['el','El og opladning','El'],['forsikringer','Forsikringer','Forsikring'],['ideer','Idéer','Idéer']];
+const TABS = [['oversigt','Oversigt','Oversigt'],['budget','Budget','Budget'],['afstem','Afstem','Afstem'],['besparelser','Besparelser','Spar'],['el','El og opladning','El'],['forsikringer','Forsikringer','Forsikring'],['ideer','Skat og idéer','Skat']];
 function renderShell(){
   $('#tabs').innerHTML = TABS.map(([id, n, sh]) => `<button data-tab="${id}" ${S.tab === id ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24">${ICONS[id]}</svg><span class="tl-l">${n}</span><span class="tl-s">${sh}</span></button>`).join('');
   const ys = Object.keys(S.years).sort();
@@ -1817,6 +1817,7 @@ function docsHtml(lid){
     ${S.assets ? `<label class="btn small" style="margin-top:4px">📎 Vedhæft fil<input type="file" class="sr" data-docup="${lid}" accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.csv,.txt,.json,.md"></label>` : '<p class="muted" style="font-size:12.5px;margin:0">Dokumenter kan kun vedhæftes af ejeren af appen.</p>'}</div>`;
 }
 function docReadTag(lid, d){
+  if (String(lid).startsWith('skat-')){ const rd = (taxData().docRead || {})[d.id]; return rd ? ` · <span class="st-good">✓ læst af Claude ${esc(dkDate(rd))}</span>` : String(d.id).startsWith('gh:') ? ' · <span>⏳ læses af Claude den 3.</span>' : ' · <span>kun på denne enhed – slå GitHub-synk til</span>'; }
   const m = (S.ins.lines || {})[lid]; if (!m && !insLines(B()).some(x => x.l.id === lid)) return '';
   const rd = m && m.docRead && m.docRead[d.id];
   if (rd) return ` · <span class="st-good">✓ læst af Claude ${esc(dkDate(rd))}</span>`;
@@ -2007,6 +2008,7 @@ function reminderItems(b){
     else if (sb && !rec){ const pl = bufferPlan(sb, calc(sb)); if (pl.move >= 1000) items.unshift(['💰', `Ca. ${kr(pl.move)} af overskuddet for ${sy} kan flyttes fra budgetkontoen til opsparing – bufferen på ${kr(pl.buf)} holder stadig`, 'btn', 'surplusMove|Flyt|' + sy]); } }
   { const ye = yearEndState(); if (ye && ye.left) items.push(['🗓', `Årsskifte ${ye.y} → ${ye.y + 1}: ${ye.left} punkt${ye.left > 1 ? 'er' : ''} mangler på tjeklisten`, 'href', '#oversigt']); }
   { const sm = chgSummary(), st = chgStreak(); if (sm && sm.diff <= chgP().threshold && st >= 6) items.push(['⚡', `${sm.bestName} har været billigere end ${chgP().provider} ${st} måneder i træk – overvej at skifte ladeaftale`, 'href', '#el']); }
+  try { taxReminders().forEach(x => items.push(x)); } catch (e){}
   const pend = b.linked ? pendingFromPrev(S.year).length : 0;
   if (pend) items.push(['🔄', `${pend} ændring${pend > 1 ? 'er' : ''} fra ${+S.year - 1} venter på din godkendelse`, 'act', 'syncReview']);
   const nx = S.years[String(+b.year + 1)];
@@ -2753,6 +2755,138 @@ function useQuoteModal(id){
 }
 
 /* ---------- IDEAS ---------- */
+/* ---------- SKAT (forskudsopgørelse og årsopgørelse) ---------- */
+/* Satser er skøn og kan rettes under "Ret satser" – tjek altid skat.dk for det aktuelle år */
+const TAXP = {rentVal: 0.33, ligVal: 0.255, unionCap: 7000, kmA: 2.28, kmB: 1.14, kmLow: 24, kmMid: 120};
+const taxData = () => Object.assign({years: {}, params: {}, docRead: {}}, S.hh.tax || {});
+const taxP = () => Object.assign({}, TAXP, taxData().params || {});
+const taxYear = () => { const n = new Date(); return n.getMonth() >= 10 ? n.getFullYear() + 1 : n.getFullYear(); };
+const taxBudget = Y => S.years[String(Y)] || S.years[String(Y - 1)] || B();
+function taxPersons(b){ const ps = allLines(b, (l, c) => c.type === 'income' && /^overf(ø|oe)rt fra\s+/i.test(l.name)).map(x => x.l.name.replace(/^overf(ø|oe)rt fra\s+/i, '').trim()); return ps.length ? ps : ['Person 1', 'Person 2']; }
+const personOf = (name, ps) => ps.find(p => norm(name).includes(norm(p))) || null;
+const taxLoans = b => allLines(b, (l, c) => !l.oneOff && sum(l.amounts) > 0 && (c.type === 'loan' || /realkredit|totalkredit|boliglån|billån/i.test(l.name)));
+const loanKind = l => /realkredit|totalkredit|nykredit|realkredit danmark|dlr\b|brf\b/i.test(l.name) ? 'realkredit' : 'bank';
+const TAX_KIND = {realkredit: 'Realkredit', bank: 'Bank/pengeinstitut', andet: 'Andet'};
+function saveTax(fn){ const td = JSON.parse(JSON.stringify(taxData())); fn(td); S.hh = Object.assign({}, S.hh, {tax: td}); saveHH(); }
+const taxYearData = (td, Y) => (td.years[Y] = td.years[Y] || {});
+function taxCalc(Y){
+  const td = taxData(), b = taxBudget(Y), ty = td.years[Y] || {}, py = td.years[Y - 1] || {}, P = taxP(), ps = taxPersons(b);
+  const per = Object.fromEntries(ps.map(p => [p, {rk: 0, bank: 0, andet: 0, akasse: 0, union: 0, bef: 0, other: 0}]));
+  const loans = taxLoans(b).map(({l, c}) => { const e = (ty.loans || {})[l.id] || {}, pe = (py.loans || {})[l.id] || {};
+    const rente = e.rente != null && e.rente !== '' ? +e.rente : pe.rente != null && pe.rente !== '' ? +pe.rente : null, kind = e.kind || pe.kind || loanKind(l), owner = e.owner || pe.owner || 'begge';
+    if (rente != null){ const who = owner === 'begge' ? ps : [owner]; who.forEach(p => { if (per[p]) per[p][kind === 'realkredit' ? 'rk' : kind === 'bank' ? 'bank' : 'andet'] += rente / who.length; }); }
+    return {l, c, rente, kind, owner, est: !(e.rente != null && e.rente !== '') && rente != null, src: e.src || '', ydelse: sum(l.amounts)}; });
+  allLines(b, (l, c) => c.type !== 'income' && sum(l.amounts) > 0).forEach(({l}) => { const p = personOf(l.name, ps);
+    if (/a-kasse/i.test(l.name)){ if (p) per[p].akasse += sum(l.amounts); }
+    else if (/\bdsr\b|fagforening|fagligt kontingent|\bhk\b|\b3f\b|\bida\b|djøf|\bfoa\b|\bblf\b|krifa/i.test(l.name)){ const who = p || personOf(S.hh.union || '', ps); if (who) per[who].union += sum(l.amounts); } });
+  ps.forEach(p => { const cm = (ty.commute || {})[p] || {}; if (+cm.km && +cm.days){ const d = 2 * +cm.km; per[p].bef = Math.round((Math.max(0, Math.min(d, P.kmMid) - P.kmLow) * P.kmA + Math.max(0, d - P.kmMid) * P.kmB) * +cm.days); } });
+  (ty.other || []).forEach(o => { const who = o.person === 'begge' ? ps : [o.person]; who.forEach(p => { if (per[p]) per[p].other += (+o.amount || 0) / who.length; }); });
+  ps.forEach(p => { const x = per[p]; x.unionDed = Math.min(x.union, P.unionCap); x.rente = x.rk + x.bank + x.andet; x.lig = x.akasse + x.unionDed + x.bef + x.other; x.save = Math.round(x.rente * P.rentVal + x.lig * P.ligVal); });
+  const restLine = yy => { const bb = S.years[String(yy)]; return bb ? sum(allLines(bb, l => /restskat/i.test(l.name)).map(x => sum(x.l.amounts))) : 0; };
+  return {Y, b, ps, per, loans, P, ty, py, td, rest: restLine(Y - 1) || restLine(Y - 2), restY: restLine(Y - 1) ? Y - 1 : Y - 2};
+}
+function forskudItems(t){
+  const ty = t.ty, ch = ty.check || {}, missing = t.loans.filter(x => x.rente == null), hint = /elev\b|studerende|under uddannelse/i.test(JSON.stringify(S.ins.lines || {})) ? ' (fx er en af jer stadig registreret som elev/studerende på en forsikring – er uddannelsen færdig?)' : '';
+  return [
+    {k: 'lon', t: `Forventet løn for ${t.ps.join(' og ')} er rettet til ${t.Y} – nyt job, løntrin, færdig uddannelse eller orlov${hint}`},
+    {k: 'renter', t: missing.length ? `Renter mangler for ${missing.map(x => x.l.name).join(', ')} – skriv dem ind herunder` : `Renteudgifterne for ${t.Y} er skrevet ind på skat.dk`, auto: missing.length ? false : null},
+    {k: 'kontingent', t: 'A-kasse og fagligt kontingent står på forskuddet (indberettes normalt automatisk)'},
+    {k: 'befordring', t: 'Befordringsfradrag er skrevet ind (eller I har under 24 km tur-retur)'},
+    {k: 'bolig', t: 'Ejendomsværdiskat og grundskyld passer med jeres seneste vurdering'},
+    {k: 'andre', t: 'Andre fradrag er med: håndværkerfradrag (service/grøn), gaver til velgørenhed, underholdsbidrag'},
+    {k: 'gemt', t: `Forskudsopgørelsen for ${t.Y} er gemt på skat.dk`}
+  ].map(i => Object.assign(i, {done: i.auto === false ? false : !!ch[i.k]}));
+}
+function taxCard(Y){
+  const t = taxCalc(Y), P = t.P, items = forskudItems(t), done = items.filter(i => i.done).length, tot = k => sum(t.ps.map(p => t.per[p][k]));
+  const money = v => v ? kr(Math.round(v)) : '–';
+  const personTable = p => { const x = t.per[p]; const r = (lab, v, note) => v ? `<tr><td style="white-space:normal;padding-left:0">${lab}${note ? `<div class="muted" style="font-size:11.5px">${note}</div>` : ''}</td><td class="num" style="white-space:nowrap;vertical-align:top;padding-right:0">${kr(Math.round(v))}</td></tr>` : '';
+    return `<div class="box" style="margin:8px 0"><h4 style="margin:0 0 4px">${esc(p)}</h4><table class="t" style="font-size:13px;width:100%;table-layout:auto"><tbody>
+      ${r('Renteudgifter af gæld til realkreditinstitutter', x.rk)}${r('Renteudgifter af gæld til pengeinstitutter', x.bank)}${r('Andre renteudgifter', x.andet)}
+      ${r('Befordringsfradrag', x.bef, ((t.ty.commute || {})[p] ? `${fmt((t.ty.commute || {})[p].km)} km hver vej · ${fmt((t.ty.commute || {})[p].days)} dage` : ''))}
+      ${r('Fagligt kontingent', x.unionDed, x.union > x.unionDed ? `betalt ${kr(x.union)} – fradrag højst ${kr(P.unionCap)}` : 'indberettes normalt automatisk')}${r('A-kasse', x.akasse, 'indberettes normalt automatisk')}${r('Andre fradrag', x.other)}
+      </tbody></table><div class="muted" style="font-size:12px;margin-top:4px">Skatteværdi ca. <b>${kr(x.save)}</b> om året</div></div>`; };
+  const loanRow = x => `<div class="idea" style="padding:7px 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:170px"><b>${esc(x.l.name)}</b><div class="muted" style="font-size:12px">ydelse ${kr(x.ydelse)}/år · ${TAX_KIND[x.kind]} · ${x.owner === 'begge' ? 'begge' : esc(x.owner)}</div></span>
+    <span class="num" style="white-space:nowrap">${x.rente == null ? '<span class="st-crit">rente mangler</span>' : kr(x.rente) + '/år' + (x.est ? ` <span class="muted" style="font-size:11.5px">(skøn ud fra ${Y - 1})</span>` : x.src ? ` <span class="muted" style="font-size:11.5px">(${esc(x.src)})</span>` : '')}</span>
+    <button class="btn small ${x.rente == null ? 'primary' : 'ghost'}" data-act="taxLoan" data-l="${x.l.id}" data-y="${Y}">${x.rente == null ? 'Skriv rente' : 'Ret'}</button></div>`;
+  const others = t.ty.other || [];
+  return `<div class="card" id="taxCard"><h2 style="display:flex;gap:8px;align-items:center"><span style="flex:1">Forskudsopgørelse ${Y} <span class="hint">${done}/${items.length} tjekket</span></span><a class="btn small" href="https://skat.dk" target="_blank" rel="noopener">skat.dk ↗</a></h2>
+    <div class="tiles t3">${tile('Rentefradrag', kr(Math.round(tot('rente'))), 'værdi ca. ' + Math.round(P.rentVal * 100) + ' %')}${tile('Andre fradrag', kr(Math.round(tot('lig'))), 'a-kasse, kontingent, kørsel m.m.')}${tile('Skatteværdi i alt', kr(tot('save')), 'ca. pr. år for jer begge')}</div>
+    ${t.rest ? `<div class="banner warn">Budgettet har en post med <b>restskat på ${kr(t.rest)}</b> for ${t.restY}. Det tyder på, at forskuddet var for lavt – gennemgå punkterne herunder, især løn og renter.</div>` : ''}
+    <h4 style="margin:12px 0 2px">Tal til skat.dk</h4><div class="muted" style="font-size:12.5px">Beløb pr. person med Skats betegnelser. Fælles lån er delt ligeligt – ret fordelingen under lånet.</div>
+    ${t.ps.map(personTable).join('')}
+    <h4 style="margin:12px 0 2px">Lån og renter</h4><div class="muted" style="font-size:12.5px">Renten står i lånets årsoversigt eller i netbanken – kun renten (og bidrag på realkredit) giver fradrag, ikke afdrag.</div>
+    ${t.loans.map(loanRow).join('') || '<p class="muted">Ingen lån fundet i budgettet.</p>'}
+    <h4 style="margin:12px 0 2px">Kørsel til arbejde</h4>
+    ${t.ps.map(p => { const cm = (t.ty.commute || {})[p]; return `<div class="idea" style="padding:7px 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:170px"><b>${esc(p)}</b><div class="muted" style="font-size:12px">${cm && +cm.km ? `${fmt(cm.km)} km hver vej · ${fmt(cm.days)} arbejdsdage` : 'Ikke udfyldt'}</div></span><span class="num">${money(t.per[p].bef)}</span><button class="btn small ghost" data-act="taxCommute" data-p="${esc(p)}" data-y="${Y}">${cm ? 'Ret' : 'Udfyld'}</button></div>`; }).join('')}
+    <h4 style="margin:12px 0 2px">Andre fradrag</h4>
+    ${others.map((o, i) => `<div class="idea" style="padding:7px 0;display:flex;gap:10px;align-items:center"><span style="flex:1">${esc(o.name)} <span class="muted" style="font-size:12px">· ${esc(o.person === 'begge' ? 'begge' : o.person)}</span></span><span class="num">${kr(+o.amount || 0)}</span><button class="btn small ghost danger" data-act="taxOtherDel" data-i="${i}" data-y="${Y}">Fjern</button></div>`).join('')}
+    <button class="btn small" data-act="taxOther" data-y="${Y}" style="margin-top:4px">+ Tilføj fradrag</button>
+    <h4 style="margin:14px 0 2px">Tjekliste</h4>
+    ${items.map(i => `<div class="idea" style="padding:6px 0;display:flex;gap:10px;align-items:center">${i.auto === false ? '<span style="width:18px;text-align:center">⬜</span>' : `<input type="checkbox" data-act="taxCheck" data-k="${i.k}" data-y="${Y}" ${i.done ? 'checked' : ''} style="width:18px;height:18px" aria-label="${esc(i.t)}">`}<span style="flex:1;${i.done ? 'color:var(--ink-3);text-decoration:line-through' : ''}">${esc(i.t)}</span></div>`).join('')}
+    <div class="muted" style="font-size:12.5px;margin:14px 0 4px">Upload forskudsopgørelsen, lønsedler med ny løn eller lånenes renteoversigter. Claude læser dem den 3. og udfylder renterne – eller skriv “læs mine skattepapirer”.</div>
+    ${docsHtml('skat-' + Y)}
+    <p class="muted" style="font-size:12.5px;margin:8px 0 0">Skatteværdien er et skøn (renter ca. ${Math.round(P.rentVal * 100)} %, øvrige fradrag ca. ${(P.ligVal * 100).toFixed(1).replace('.', ',')} %). Satser og lofter ændres hvert år – <button class="btn small ghost" data-act="taxParams">Ret satser</button></p></div>`;
+}
+function aarsCard(Y){
+  const t = taxCalc(Y), r = t.ty.result || {}, ch = t.ty.check || {};
+  return `<div class="card" id="aarsCard"><h2>Årsopgørelse ${Y}</h2>
+    <p class="muted" style="margin:0 0 8px">Kommer på skat.dk i marts. Tjek at renter, kørsel og fradrag passer med tallene herunder, og upload den, så Claude kan sammenligne.</p>
+    <div class="row2"><label class="field">Resultat<select class="inp" id="aaKind" data-y="${Y}"><option value="">–</option><option value="rest" ${r.kind === 'rest' ? 'selected' : ''}>Restskat</option><option value="over" ${r.kind === 'over' ? 'selected' : ''}>Overskydende skat</option></select></label>
+    <label class="field">Beløb (kr)<input class="inp num" id="aaAmt" inputmode="decimal" value="${r.amount ? fmt(r.amount) : ''}"></label></div>
+    <button class="btn small" data-act="aarsSave" data-y="${Y}" style="margin-top:6px">Gem resultat</button>
+    ${r.kind === 'rest' && r.amount > 1000 ? `<div class="banner warn" style="margin-top:8px">Restskat på ${kr(r.amount)} – ret forskudsopgørelsen for ${Y + 1}, så det ikke sker igen.</div>` : ''}
+    <div class="idea" style="padding:6px 0;display:flex;gap:10px;align-items:center;margin-top:6px"><input type="checkbox" data-act="taxCheck" data-k="aars" data-y="${Y}" ${ch.aars ? 'checked' : ''} style="width:18px;height:18px"><span style="flex:1">Årsopgørelsen er gennemgået og evt. rettet</span></div>
+    ${docsHtml('skat-' + Y)}</div>`;
+}
+function taxView(){
+  const Y = taxYear(), m = new Date().getMonth();
+  return taxCard(Y) + (m >= 2 && m <= 5 ? aarsCard(Y - 1) : `<details class="fold card" style="padding:12px 16px"><summary>Årsopgørelse ${Y - 1}</summary>${aarsCard(Y - 1).replace(/^<div class="card" id="aarsCard">/, '<div id="aarsCard">')}</details>`);
+}
+function taxModal(kind, Y, key){
+  const t = taxCalc(+Y), ps = t.ps;
+  if (kind === 'loan'){ const x = t.loans.find(z => z.l.id === key); if (!x) return;
+    openModal(`<h2>Renter – ${esc(x.l.name)}</h2><p class="muted" style="margin:0 0 10px">Skriv de forventede renter for ${Y} (inkl. bidrag på realkredit, ikke afdrag). De står i lånets årsoversigt, i netbanken eller i forskudsopgørelsen. Samlet ydelse i budgettet: ${kr(x.ydelse)}/år.</p>
+      <div class="row2"><label class="field">Renter i ${Y} (kr)<input class="inp num" id="txR" inputmode="decimal" value="${x.rente != null && !x.est ? fmt(x.rente) : ''}" placeholder="${x.est ? fmt(x.rente) + ' (sidste år)' : ''}"></label>
+      <label class="field">Type<select class="inp" id="txK">${Object.entries(TAX_KIND).map(([k, v]) => `<option value="${k}" ${x.kind === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label></div>
+      <label class="field" style="margin-top:8px">Hvem står på lånet<select class="inp" id="txO"><option value="begge">Begge (deles ligeligt)</option>${ps.map(p => `<option ${x.owner === p ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select></label>
+      <div class="acts"><span class="sp"></span><button class="btn" data-act="close">Annuller</button><button class="btn primary" data-act="txGo">Gem</button></div>`, () => {
+      MODAL_ACTS = { txGo(){ const v = $('#txR').value.trim(); saveTax(td => { const ty = taxYearData(td, Y); ty.loans = ty.loans || {}; ty.loans[key] = Object.assign({}, ty.loans[key], {rente: v === '' ? null : Math.round(parseNum(v)), kind: $('#txK').value, owner: $('#txO').value, src: 'indtastet', date: todayStr()}); }); closeModal(); render(); } };
+    }); }
+  if (kind === 'commute'){ const cm = (t.ty.commute || {})[key] || {};
+    openModal(`<h2>Kørsel – ${esc(key)}</h2><p class="muted" style="margin:0 0 10px">Befordringsfradrag gives for den del af den daglige tur-retur, der er over ${P_txt(t.P.kmLow)} km. Skriv afstanden én vej og antal arbejdsdage med kørsel i ${Y} (fuld tid er typisk ca. 216 dage).</p>
+      <div class="row2"><label class="field">Km hver vej<input class="inp num" id="txKm" inputmode="decimal" value="${cm.km || ''}"></label><label class="field">Arbejdsdage<input class="inp num" id="txD" inputmode="decimal" value="${cm.days || 216}"></label></div>
+      <p class="muted" id="txPrev" style="margin:8px 0 0"></p>
+      <div class="acts"><button class="btn ghost danger" data-act="txClr">Ingen kørsel</button><span class="sp"></span><button class="btn" data-act="close">Annuller</button><button class="btn primary" data-act="txGo">Gem</button></div>`, sheet => {
+      const P = t.P, prev = () => { const d = 2 * parseNum($('#txKm').value || '0'), n = parseNum($('#txD').value || '0'); const f = Math.round((Math.max(0, Math.min(d, P.kmMid) - P.kmLow) * P.kmA + Math.max(0, d - P.kmMid) * P.kmB) * n); $('#txPrev').innerHTML = d ? `Fradrag ca. <b>${kr(f)}</b> – skatteværdi ca. ${kr(f * P.ligVal)}` : ''; };
+      sheet.addEventListener('input', prev); prev();
+      MODAL_ACTS = { txGo(){ saveTax(td => { const ty = taxYearData(td, Y); ty.commute = ty.commute || {}; ty.commute[key] = {km: parseNum($('#txKm').value || '0'), days: parseNum($('#txD').value || '0')}; }); closeModal(); render(); },
+        txClr(){ saveTax(td => { const ty = taxYearData(td, Y); ty.commute = ty.commute || {}; ty.commute[key] = {km: 0, days: 0}; }); closeModal(); render(); } };
+    }); }
+  if (kind === 'other'){
+    openModal(`<h2>Andet fradrag ${Y}</h2>
+      <label class="field">Hvad<input class="inp" id="txN" list="txNames" placeholder="fx Håndværkerfradrag – maler"></label><datalist id="txNames">${['Håndværkerfradrag (service)', 'Håndværkerfradrag (grøn istandsættelse)', 'Gaver til velgørenhed', 'Underholdsbidrag', 'Dobbelt husførelse'].map(x => `<option value="${x}">`).join('')}</datalist>
+      <div class="row2" style="margin-top:8px"><label class="field">Fradrag (kr)<input class="inp num" id="txA" inputmode="decimal"></label><label class="field">Hvem<select class="inp" id="txP"><option value="begge">Begge (deles)</option>${ps.map(p => `<option>${esc(p)}</option>`).join('')}</select></label></div>
+      <p class="muted" style="font-size:12.5px;margin:8px 0 0">Håndværkerfradrag er kun arbejdsløn (ikke materialer) og har et loft pr. person – tjek skat.dk.</p>
+      <div class="acts"><span class="sp"></span><button class="btn" data-act="close">Annuller</button><button class="btn primary" data-act="txGo">Tilføj</button></div>`, () => {
+      MODAL_ACTS = { txGo(){ const n = $('#txN').value.trim(), a = parseNum($('#txA').value); if (!n || !a) return; saveTax(td => { const ty = taxYearData(td, Y); ty.other = (ty.other || []).concat({name: n, amount: Math.round(a), person: $('#txP').value}); }); closeModal(); render(); } };
+    }); }
+  if (kind === 'params'){ const P = taxP(), F = [['rentVal', 'Skatteværdi af renter (fx 0,33)'], ['ligVal', 'Skatteværdi af øvrige fradrag (fx 0,255)'], ['unionCap', 'Loft for fagligt kontingent (kr)'], ['kmA', 'Befordring kr/km, 25–120 km'], ['kmB', 'Befordring kr/km, over 120 km']];
+    openModal(`<h2>Satser til skatteberegning</h2><p class="muted" style="margin:0 0 10px">Bruges kun til at vise cirka-tal i appen. Find de aktuelle satser på skat.dk.</p>
+      ${F.map(([k, l]) => `<label class="field" style="margin-top:6px">${l}<input class="inp num" data-txp="${k}" inputmode="decimal" value="${String(P[k]).replace('.', ',')}"></label>`).join('')}
+      <div class="acts"><button class="btn ghost" data-act="txReset">Standard</button><span class="sp"></span><button class="btn" data-act="close">Annuller</button><button class="btn primary" data-act="txGo">Gem</button></div>`, sheet => {
+      MODAL_ACTS = { txGo(){ saveTax(td => { td.params = {}; $$('[data-txp]', sheet).forEach(i => { const v = parseNum(i.value); if (!isNaN(v) && v !== TAXP[i.dataset.txp]) td.params[i.dataset.txp] = v; }); }); closeModal(); render(); },
+        txReset(){ saveTax(td => { td.params = {}; }); closeModal(); render(); } };
+    }); }
+}
+const P_txt = v => fmt(v);
+function taxReminders(){
+  const out = [], n = new Date(), m = n.getMonth(), Y = taxYear(), t = taxCalc(Y), items = forskudItems(t), left = items.filter(i => !i.done).length;
+  if ((m >= 10 || m === 0) && left) out.push(['🏛', `Forskudsopgørelsen for ${Y} er åben – ${left} punkt${left > 1 ? 'er' : ''} mangler i Skat-tjekket`, 'href', '#ideer']);
+  if (m >= 2 && m <= 4){ const ty = (taxData().years[n.getFullYear() - 1] || {}); if (!(ty.check || {}).aars) out.push(['🏛', `Årsopgørelsen for ${n.getFullYear() - 1} er klar på skat.dk – tjek den og upload den`, 'href', '#ideer']);
+    const r = ty.result || {}; if (r.kind === 'rest' && +r.amount > 1000 && !((taxData().years[n.getFullYear()] || {}).check || {}).gemt) out.push(['🏛', `Restskat på ${kr(r.amount)} for ${n.getFullYear() - 1} – ret forskudsopgørelsen for ${n.getFullYear()}`, 'href', '#ideer']); }
+  return out;
+}
 function vIdeas(){
   const b = B(), c = calc(b), L = allLines(b);
   const sv = b.categories.filter(x => x.type === 'savings'), svT = sum(sv.map(x => sum(c.byCat[x.id])));
@@ -2773,7 +2907,7 @@ function vIdeas(){
     ['🛡', 'Forsikringer samlet ét sted', `Pakkerabat ved at samle forsikringer hos ét selskab kan være stor – men sammenlign hele pakken. Spørg også om rabatter via fagforening og arbejdsgiver.`],
     ['👥', 'Del appen med Majbrit', window.STANDALONE ? `Åbn appens adresse på Majbrits telefon og tryk ☁︎ Synk. Udfyld det samme brugernavn, repo og en adgangsnøgle (den samme, eller en ny til hende). Så ser I de samme tal – og hun kan lægge appen på hjemmeskærmen.` : `Åbn appen på claude.ai, tryk “Del” og invitér Majbrits e-mail med adgangen “Kan redigere”. Så kan hun se og rette alt fra sin egen telefon. Bruger du appen alene, behøver du ikke gøre noget.`]
   ];
-  return `<h1>Gode idéer</h1><p class="sub">Generelle råd tilpasset jeres tal. Tjek altid de aktuelle regler hos skat.dk og jeres bank.</p>
+  return `<h1>Skat og idéer</h1><p class="sub">Forskudsopgørelse, årsopgørelse og generelle råd tilpasset jeres tal. Tjek altid de aktuelle regler hos skat.dk og jeres bank.</p>` + taxView() + `<h2 style="margin:18px 0 8px">Gode idéer</h2>
     <div class="card">${ideas.map(([i, t, p]) => `<div class="idea"><h3><span aria-hidden="true">${i}</span>${t}</h3><p>${p}</p></div>`).join('')}</div>
     <p class="muted" style="font-size:12.5px">Kilder: <a href="https://tax.dk/skat/fagforeningskontingent.htm" target="_blank" rel="noopener">tax.dk – fagforeningskontingent</a> · <a href="https://financer.dk/investering/aktiesparekonto/" target="_blank" rel="noopener">financer.dk – aktiesparekonto 2026</a> · <a href="https://fdm.dk/forsikringer/opsig-forsikring" target="_blank" rel="noopener">FDM – opsig forsikring</a></p>`;
 }
@@ -3032,6 +3166,10 @@ const ACTS = {
   useNoteEnd(t){ const hit = findLineIn(B(), t.dataset.l); if (!hit) return; hit.l.endDate = t.dataset.v; applyEndToYear(B(), hit.l); propagateEnd(hit.l); saveYear(); render(); toast('Slutdato sat: ' + ymLabel(t.dataset.v)); },
   childEnd(t){ const hit = findLineIn(B(), t.dataset.l); if (!hit) return; hit.l.endDate = t.dataset.v; applyEndToYear(B(), hit.l); propagateEnd(hit.l); saveYear(); render(); toast(hit.l.name + ' slutter efter ' + ymLabel(t.dataset.v) + ' – ret i posten, hvis datoen ikke passer'); },
   bufferEdit(){ bufferModal(); }, coverEdit(){ coverModal(); },
+  taxLoan(t){ taxModal('loan', t.dataset.y, t.dataset.l); }, taxCommute(t){ taxModal('commute', t.dataset.y, t.dataset.p); }, taxOther(t){ taxModal('other', t.dataset.y); }, taxParams(){ taxModal('params', taxYear()); },
+  taxOtherDel(t){ saveTax(td => { const ty = taxYearData(td, t.dataset.y); ty.other = (ty.other || []).filter((_, i) => i !== +t.dataset.i); }); render(); },
+  taxCheck(t){ const k = t.dataset.k, on = t.checked; saveTax(td => { const ty = taxYearData(td, t.dataset.y); ty.check = Object.assign({}, ty.check); if (on) ty.check[k] = todayStr(); else delete ty.check[k]; }); render(); },
+  aarsSave(t){ const y = t.dataset.y, kd = $('#aaKind').value, a = parseNum($('#aaAmt').value || '0'); saveTax(td => { const ty = taxYearData(td, y); ty.result = kd ? {kind: kd, amount: Math.round(a || 0), date: todayStr()} : null; }); render(); toast('Resultat gemt ✓'); },
   surplusMove(t){ surplusModal(t.dataset.y || S.year); },
   surplusDone(t){ const y = t.dataset.y || S.year, r = (S.hh.surplus || {})[y]; if (!r) return; S.hh = Object.assign({}, S.hh, {surplus: Object.assign({}, S.hh.surplus, {[y]: Object.assign({}, r, {done: true, doneDate: todayStr()})})}); saveHH(); render(); toast('Overførslen er markeret som gjort ✓'); },
   yeCheck(t){ const y = t.dataset.y, k = t.dataset.k, ye = Object.assign({}, S.hh.yearEnd), cur = Object.assign({}, ye[y]); if (t.checked) cur[k] = todayStr(); else delete cur[k]; ye[y] = cur; S.hh = Object.assign({}, S.hh, {yearEnd: ye}); saveHH(); render(); },

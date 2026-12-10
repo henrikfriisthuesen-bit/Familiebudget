@@ -423,7 +423,7 @@ function recommendedHtml(){
 }
 
 /* ---------- state ---------- */
-const S = { f:{q:'', cat:'', kind:'', m:new Date().getMonth()}, qsel:null, years:{}, year:null, ins:{lines:{}}, hh:{}, quotes:{}, sv:{items:{}}, db:null, dbState:'loading', tab:'oversigt', ai:null, aiBusy:false, dl:null, sample:null, assets:null, docs:{lines:{}}, goals:{items:{}}, rules:{map:{}}, insrev:{}, review:{}, chg:{months:{}}, finds:{items:{}}, loans:{lines:{}}, pantry:null, grM:null, papers:{read:{}, propTax:{}}, wealth:{snaps:{}}, loaded:{} };
+const S = { f:{q:'', cat:'', kind:'', m:new Date().getMonth()}, qsel:null, years:{}, year:null, ins:{lines:{}}, hh:{}, quotes:{}, sv:{items:{}}, db:null, dbState:'loading', tab:'oversigt', ai:null, aiBusy:false, dl:null, sample:null, assets:null, docs:{lines:{}}, goals:{items:{}}, rules:{map:{}}, insrev:{}, review:{}, chg:{months:{}}, finds:{items:{}}, loans:{lines:{}}, pantry:null, grM:null, papers:{read:{}, propTax:{}}, wealth:{snaps:{}}, req:{}, loaded:{} };
 const B = () => S.years[S.year];
 
 /* ---------- calc ---------- */
@@ -533,6 +533,7 @@ const saveChg = () => queueSave('settings/charging', () => S.chg, 400);
 const saveFinds = () => queueSave('settings/pricefinds', () => S.finds, 400);
 const saveLoans = () => queueSave('settings/loans', () => S.loans, 400);
 const saveWealth = () => queueSave('settings/wealth', () => S.wealth, 400);
+const saveReq = () => queueSave('settings/requests', () => S.req, 200);
 async function delYearDoc(y){ if (!S.db) return; try { await S.db.collection('budgets').doc(String(y)).delete(); } catch (e){} }
 async function saveQuote(q){ if (!S.db) return; setSync('Gemmer…'); try { await S.db.collection('quotes').doc(q.id).set(clone(q)); setSync('Gemt ✓'); } catch(e){ setSync('Kunne ikke gemme', true); } }
 async function delQuote(id){ if (!S.db) return; try { await S.db.collection('quotes').doc(id).delete(); } catch(e){} }
@@ -580,6 +581,7 @@ async function initDb(){
   sub('settings/loans', 'loans', {lines:{}});
   sub('settings/papers', 'papers', {read:{}, propTax:{}}); // skrives af Claudes dokumentlæsning
   sub('settings/wealth', 'wealth', {snaps:{}});
+  sub('settings/requests', 'req', {}); // bestillinger til Claude (læs dokumenter)
   sub('spisekammeret/forbrug', 'pantry', null); // skrives af Spisekammeret – kun til visning, aldrig i beregninger
   db.collection('quotes').onSnapshot(snap => {
     const q = {}; snap.docs.forEach(d => q[d.id] = d.data());
@@ -1982,7 +1984,7 @@ function paperTarget(lid){ lid = String(lid); return /^(skat|pension|ejendomsska
 function docReadTag(lid, d){
   if (!paperTarget(lid)) return '';
   const rd = docRead(lid, d); if (rd) return ` · <span class="st-good">✓ læst af Claude${/^\d{4}-\d{2}-\d{2}$/.test(rd) ? ' ' + esc(dkDate(rd)) : ''}</span>`;
-  return String(d.id).startsWith('gh:') ? ' · <span>⏳ venter på Claude – læses senest den 26. eller tryk “Bed Claude læse nu” under Dokumenter</span>' : ' · <span>kun gemt på denne enhed – slå GitHub-synk til, så Claude kan læse den</span>';
+  return String(d.id).startsWith('gh:') ? ' · <span>⏳ venter på Claude – læses ' + readWhen() + '</span>' : ' · <span>kun gemt på denne enhed – slå GitHub-synk til, så Claude kan læse den</span>';
 }
 const refreshDocs = lid => { const el = $('#docbox-' + lid); if (el) el.outerHTML = docsHtml(lid); };
 async function uploadDoc(lid, file){
@@ -2696,7 +2698,6 @@ function vGroceries(){
 }
 /* ---------- DOKUMENTKALENDER ----------
    De papirer, der kommer hvert år. Uploades de, læser Claude dem (planlagt den 26. – eller med “Bed Claude læse nu”). */
-const CLAUDE_URL = 'https://claude.ai/code/session_014S63pUWyaUmYRsfBm6LEEL'; // samtalen, hvor de planlagte opgaver kører
 const isoD = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 const dShort = d => d.getDate() + '. ' + MONL[d.getMonth()].slice(0, 3);
 function papersFor(Y){
@@ -2715,6 +2716,9 @@ function papersFor(Y){
     add({k: 'pol', ic: '📄', lid: l.id, name: l.name, why: `fornyes 1. ${MONL[+m.renewal - 1]}`, rem: `Upload den nye police for ${l.name} (fornyes 1. ${MONL[+m.renewal - 1]}) – Claude tjekker pris og dækning`, low: true, exp: new Date(rd - 30 * D), from: new Date(rd - 30 * D), to: new Date(+rd + 30 * D), docs: docsOf(l.id).filter(d => String(d.date || '') >= isoD(new Date(rd - 75 * D)))}); }); } catch (e){}
   return rows.sort((a, b) => a.exp - b.exp);
 }
+const READ_HM = [19, 33]; // Claude tjekker for nye dokumenter hver aften kl. 19.33
+function readWhen(){ const n = new Date(); return (n.getHours() * 60 + n.getMinutes() < READ_HM[0] * 60 + READ_HM[1] - 2 ? 'i aften' : 'i morgen aften') + ' kl. ' + READ_HM[0] + '.' + READ_HM[1]; }
+function readReq(){ const r = (S.req || {}).readDocs, last = (S.papers || {}).lastRun; return r && (!last || r > last) ? r : null; }
 function papersDue(){ const Y = new Date().getFullYear(); return papersFor(Y).concat(papersFor(Y + 1).filter(r => r.k === 'pol')).filter(r => r.due); }
 function paperStatus(r){
   if (r.present && r.unread) return '<span class="badge">⏳ venter på Claude</span>';
@@ -2732,12 +2736,12 @@ function paperRow(r){
 function papersCard(){
   const Y = new Date().getFullYear(), rows = papersFor(Y), main = rows.filter(r => r.k !== 'pol'), pol = rows.filter(r => r.k === 'pol');
   const due = papersDue(), unread = rows.filter(r => r.unread).length, polDue = pol.filter(r => r.due).length;
-  return `<div class="card" id="paperCard" ${!due.length && !unread ? 'data-done="1"' : ''}><h2>Dokumenter ${Y} ${unread && !due.length ? `<span class="badge stb">⏳ ${unread} venter på Claude</span>` : stBadge(due.length, 'skal uploades', 'Alt på plads')}</h2>
+  return `<div class="card" id="paperCard" ${!due.length && !unread && !readReq() ? 'data-done="1"' : ''}><h2>Dokumenter ${Y} ${unread && !due.length ? `<span class="badge stb">⏳ ${unread} venter på Claude</span>` : stBadge(due.length, 'skal uploades', 'Alt på plads')}</h2>
     <p class="muted" style="margin:0 0 6px;font-size:13px">Papirer, der kommer hvert år. Upload dem her, så læser Claude dem og lægger tallene de rigtige steder (skat, realkredit, forsikringer) – I godkender ændringer i budgettet.</p>
     ${main.map(paperRow).join('')}
     ${pol.length ? `<details class="fold" ${polDue ? 'open' : ''} style="margin-top:6px"><summary>Forsikringspolicer ved fornyelse (${pol.length})${polDue ? ` <span class="badge warn">${polDue} skal uploades</span>` : ''}</summary>${pol.map(paperRow).join('')}</details>` : ''}
     ${!S.assets ? '<p class="muted" style="font-size:12.5px;margin:8px 0 0">Slå GitHub-synk til for at uploade, så Claude kan læse dokumenterne.</p>' : ''}
-    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px"><button class="btn small${unread ? ' primary' : ''}" data-act="readNow">📖 Bed Claude læse nu</button><span class="muted" style="font-size:12.5px">Ellers læser Claude nye dokumenter den 26. hver måned.</span></div></div>`;
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px">${readReq() ? `<span class="badge">⏳ Bestilt – Claude læser ${readWhen()}</span>` : `<button class="btn small${unread ? ' primary' : ''}" data-act="readNow">📖 Læs mine dokumenter</button><span class="muted" style="font-size:12.5px">${unread ? 'Nye dokumenter læses ' + readWhen() + ' – også uden tryk.' : 'Claude tjekker hver aften kl. 19.33 for nye dokumenter.'}</span>`}${(S.papers || {}).lastRun ? `<span class="muted" style="font-size:12px;flex-basis:100%">Sidst læst ${esc(dkDate(String(S.papers.lastRun).slice(0, 10)))}</span>` : ''}</div></div>`;
 }
 
 /* ---------- PENSION ---------- */
@@ -3568,7 +3572,7 @@ const ACTS = {
   goPapers(){ const cy = String(new Date().getFullYear()); if (S.years[cy] && S.year !== cy){ S.year = cy; store.set('budget.year', S.year); } S.tab = 'oversigt'; history.replaceState(null, '', '#oversigt'); render(); setTimeout(() => { const e = document.getElementById('paperCard'); if (e){ e.classList.remove('collapsed'); const t = e.querySelector('.ctog'); if (t) t.textContent = '▾'; e.scrollIntoView({behavior: 'smooth', block: 'start'}); } }, 60); },
   goWealth(){ S.tab = 'besparelser'; history.replaceState(null, '', '#besparelser'); render(); setTimeout(() => { const e = document.getElementById('wealthCard'); if (e) e.scrollIntoView({behavior: 'smooth', block: 'start'}); wealthModal(); }, 60); },
   wealthEdit(){ wealthModal(); },
-  readNow(){ try { navigator.clipboard && navigator.clipboard.writeText('Læs mine dokumenter').catch(() => {}); } catch (e){} window.open(CLAUDE_URL, '_blank', 'noopener'); toast('“Læs mine dokumenter” er kopieret – indsæt og send i Claude'); },
+  readNow(){ S.req = Object.assign({}, S.req, {readDocs: new Date().toISOString(), by: 'app'}); saveReq(); render(); toast('Bestilt – Claude læser dokumenterne ' + readWhen()); },
   goLoanDocs(){ S.tab = 'besparelser'; history.replaceState(null, '', '#besparelser'); render(); setTimeout(() => { const c = document.getElementById('loanCard'); if (!c) return; const f = c.querySelector('details.fold'); if (f) f.open = true; c.scrollIntoView({behavior: 'smooth', block: 'start'}); }, 60); },
   goEnd(){ const cy = String(new Date().getFullYear()); if (S.years[cy] && S.year !== cy){ S.year = cy; store.set('budget.year', S.year); } S.tab = 'oversigt'; history.replaceState(null, '', '#oversigt'); render(); setTimeout(() => { const e = document.getElementById('endCard'); if (e){ e.classList.remove('collapsed'); e.scrollIntoView({behavior: 'smooth', block: 'start'}); } }, 60); },
   efsApply(t){ const x = +t.dataset.v, y = t.dataset.y, b = S.years[y], hit = b && efsLine(b); if (!hit || !x) return;

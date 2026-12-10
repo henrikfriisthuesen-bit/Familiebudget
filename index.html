@@ -405,7 +405,7 @@ function recommendedHtml(){
 }
 
 /* ---------- state ---------- */
-const S = { f:{q:'', cat:'', kind:'', m:new Date().getMonth()}, qsel:null, years:{}, year:null, ins:{lines:{}}, hh:{}, quotes:{}, sv:{items:{}}, db:null, dbState:'loading', tab:'oversigt', ai:null, aiBusy:false, dl:null, sample:null, assets:null, docs:{lines:{}}, goals:{items:{}}, rules:{map:{}}, insrev:{}, review:{}, chg:{months:{}}, finds:{items:{}}, loaded:{} };
+const S = { f:{q:'', cat:'', kind:'', m:new Date().getMonth()}, qsel:null, years:{}, year:null, ins:{lines:{}}, hh:{}, quotes:{}, sv:{items:{}}, db:null, dbState:'loading', tab:'oversigt', ai:null, aiBusy:false, dl:null, sample:null, assets:null, docs:{lines:{}}, goals:{items:{}}, rules:{map:{}}, insrev:{}, review:{}, chg:{months:{}}, finds:{items:{}}, loans:{lines:{}}, loaded:{} };
 const B = () => S.years[S.year];
 
 /* ---------- calc ---------- */
@@ -440,7 +440,7 @@ function allLines(b, pred){ const out = []; for (const c of b.categories) for (c
 function prevBudget(){ return S.years[String(+S.year - 1)]; }
 const isRec = (b, m) => !!(b.rec && b.rec[m]);
 const recCount = b => (b.rec || []).filter(Boolean).length;
-function transferLines(b){ const inc = b.categories.find(c => c.type === 'income'); return inc ? inc.lines.filter(l => /^overf(ø|oe)rt fra/i.test(l.name) && sum(l.amounts) > 0) : []; }
+function incTransfers(b){ const inc = b.categories.find(c => c.type === 'income'); return inc ? inc.lines.filter(l => /^overf(ø|oe)rt fra/i.test(l.name) && sum(l.amounts) > 0) : []; }
 function nextOpenMonth(b){
   let last = -1; for (let m = 0; m < 12; m++) if (isRec(b, m)) last = m;
   if (last >= 0) return last + 1;
@@ -450,7 +450,7 @@ function nextOpenMonth(b){
 const DEFICIT_LIMIT = 1000;
 function deficitAdvice(b, fromOverride){
   const c = calc(b); if (c.res >= -DEFICIT_LIMIT) return null;
-  const tl = transferLines(b), persons = Math.max(1, tl.length);
+  const tl = incTransfers(b), persons = Math.max(1, tl.length);
   const from = fromOverride ?? nextOpenMonth(b), months = Math.max(0, 12 - from);
   const per = months ? Math.ceil(-c.res / months / persons / 50) * 50 : 0;
   return {def: -c.res, persons, from, months, per, total: per * persons, tl};
@@ -513,6 +513,7 @@ const saveInsrev = () => queueSave('settings/insreview', () => S.insrev, 300);
 const saveReview = () => queueSave('insurance/review', () => S.review, 300);
 const saveChg = () => queueSave('settings/charging', () => S.chg, 400);
 const saveFinds = () => queueSave('settings/pricefinds', () => S.finds, 400);
+const saveLoans = () => queueSave('settings/loans', () => S.loans, 400);
 async function delYearDoc(y){ if (!S.db) return; try { await S.db.collection('budgets').doc(String(y)).delete(); } catch (e){} }
 async function saveQuote(q){ if (!S.db) return; setSync('Gemmer…'); try { await S.db.collection('quotes').doc(q.id).set(clone(q)); setSync('Gemt ✓'); } catch(e){ setSync('Kunne ikke gemme', true); } }
 async function delQuote(id){ if (!S.db) return; try { await S.db.collection('quotes').doc(id).delete(); } catch(e){} }
@@ -557,6 +558,7 @@ async function initDb(){
   sub('insurance/review', 'review', {});
   sub('settings/charging', 'chg', {months:{}});
   sub('settings/pricefinds', 'finds', {items:{}});
+  sub('settings/loans', 'loans', {lines:{}});
   db.collection('quotes').onSnapshot(snap => {
     const q = {}; snap.docs.forEach(d => q[d.id] = d.data());
     if (JSON.stringify(q) !== JSON.stringify(S.quotes)){ S.quotes = q; softRender(); }
@@ -589,6 +591,7 @@ function tabCounts(){
   f('el', () => chgMissing() ? 1 : 0);
   f('forsikringer', () => { const L = insLines(b), rs = reviewState(); let n = L.filter(({l}) => monthlyIssue(l)).length + (rs && rs.isDue ? 1 : 0); try { n += coverRows(b).filter(x => x.dbl).length; } catch (e){} return n; });
   f('ideer', () => taxReminders().length);
+  f('besparelser', () => loanState().act ? 1 : 0);
   return c;
 }
 function renderShell(){
@@ -661,7 +664,7 @@ function vOverview(){
     ${tile('Afstemt', rc + '/12 mdr.', rc ? 'afvigelse ift. budget ' + (devRes >= 0 ? '+' : '') + kr(devRes) : '<a href="#afstem">Afstem første måned</a>')}
     ${tile('Månedlig overførsel', kr(needM), 'behov · I overfører ' + kr(avgInc))}
   </div>`;
-  const yeH = yearEndCard(); h += draftBanner(b) + adviceHtml(b) + remindersHtml(b, !!yeH) + yeH + totalCard(b, c) + bufferCard(b, c) + transfersCard(b) + goalsHtml(b) + endingCard(b) + childCard(b);
+  const yeH = yearEndCard(); h += draftBanner(b) + adviceHtml(b) + remindersHtml(b, !!yeH) + yeH + totalCard(b, c) + bufferCard(b, c) + transfersCard(b) + goalsHtml(b) + endingCard(b) + childCard(b) + efsCard(b);
   h += `<div class="grid2">
     <div class="card"><h2>Saldo ultimo måned <span class="hint">budgetkontoen efter alle betalinger</span></h2>${saldoSummary(b, c)}<div class="chart" id="chSaldo"></div></div>
     <div class="card"><h2>Indtægter og udgifter pr. måned</h2><div class="legend"><span><i style="background:var(--s1)"></i>Indtægter</span><span><i style="background:var(--s2)"></i>Udgifter</span></div><div class="chart" id="chIE"></div></div>
@@ -920,6 +923,7 @@ function vBudget(){
       ${S.dl ? '<button class="btn small" data-act="export">⬇ Download Excel</button>' : ''}
       <button class="btn small" data-act="import">Importér Excel</button>
       <button class="btn small" data-act="backup">Sikkerhedskopi / gendan</button>
+      ${window.FBHistory ? '<button class="btn small" data-act="history">🕘 Versionshistorik – fortryd ændringer</button>' : ''}
     </div></details>
   </div></div>` + draftBanner(b) + riseCard(b) + adviceHtml(b) + syncBanner(b) + filterBar(b) + `<div id="flist">${budgetList(b)}</div>`;
   return h;
@@ -1026,10 +1030,21 @@ function autoDraft(){
   nb.draft = {created: todayStr()}; S.years[ny] = nb; saveYear(ny);
   toast(`Udkast til budget ${ny} er lavet – gennemse det under ${ny}`); softRender();
 }
+function saldoCheck(nb){
+  if (!nb) return null; const c = calc(nb), buf = bufferAmt(), tl = incTransfers(nb), persons = Math.max(1, tl.length), need = buf - c.min;
+  if (need <= 0) return {ok: true, min: c.min, minM: c.minM, buf};
+  return {ok: false, min: c.min, minM: c.minM, buf, need, persons, tl, per: Math.ceil(need / (c.minM + 1) / persons / 50) * 50};
+}
+function saldoCheckHtml(b){
+  const sc = saldoCheck(b); if (!sc) return '';
+  if (sc.ok) return `<div class="st-good" style="font-size:13.5px;flex-basis:100%">✓ Laveste saldo i ${esc(b.year)}: <b>${kr(sc.min)}</b> i ${MONL[sc.minM]} – bufferen på ${kr(sc.buf)} holder.</div>`;
+  const who = sc.tl.map(l => esc(l.name.replace(/^overf(ø|oe)rt fra\s*/i, ''))).join(' og ');
+  return `<div style="font-size:13.5px;flex-basis:100%;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:240px">⚠ Laveste saldo i ${esc(b.year)}: <b class="${sc.min < 0 ? 'st-crit' : ''}">${kr(sc.min)}</b> i ${MONL[sc.minM]} – under bufferen på ${kr(sc.buf)}. ${sc.tl.length ? `Hæv overførslen med <b>${kr(sc.per)} pr. person</b>${who ? ' (' + who + ')' : ''} i ${sc.minM ? 'januar–' + MONL[sc.minM] : 'januar'}, så holder bufferen hele året. Det giver ${kr(sc.per * sc.persons * (sc.minM + 1))} mere på budgetkontoen.` : ''}</span>${sc.tl.length ? `<button class="btn small" data-act="saldoRaise" data-y="${esc(b.year)}">Læg forhøjelsen ind</button>` : ''}</div>`;
+}
 function draftBanner(b){
   if (!b || !b.draft) return '';
   return `<div class="banner warn" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:240px">📝 <b>Udkast</b> – lavet automatisk ${dkDate(b.draft.created)} ud fra ${+b.year - 1}. Det opdateres stadig, når du retter i ${+b.year - 1}. Gennemse posterne, og godkend når det passer.</span>
-    <button class="btn small primary" data-act="draftOk">Godkend</button><button class="btn small" data-act="draftRedo">Lav om</button><button class="btn small ghost danger" data-act="draftDel">Slet udkast</button></div>`;
+    <button class="btn small primary" data-act="draftOk">Godkend</button><button class="btn small" data-act="draftRedo">Lav om</button><button class="btn small ghost danger" data-act="draftDel">Slet udkast</button>${saldoCheckHtml(b)}</div>`;
 }
 /* ---------- FORHØJEDE POSTER I FORHOLD TIL ÅRET FØR ---------- */
 function riseList(b){
@@ -1181,10 +1196,13 @@ function endingItems(b){
   }
   return out.sort((a, b2) => a.e.y - b2.e.y || a.e.m - b2.e.m);
 }
+function endingSoon(b){ const now = new Date(), t0 = now.getFullYear() * 12 + now.getMonth();
+  return b ? endingItems(b).filter(x => { const d = x.e.y * 12 + x.e.m - t0; return d >= 0 && d <= 4 && (!x.set || !x.l.freedTo); }) : []; }
 function endingCard(b){
   const items = endingItems(b); if (!items.length) return '';
-  const sav = allLines(b, (l, c) => c.type === 'savings'), tl = transferLines(b);
-  return `<div class="card"><h2>Lån og poster der slutter <span class="hint">frigjorte penge</span></h2>${items.map(({l, c, e, set, ne}) => {
+  const soon = endingSoon(b).length, allPlan = items.every(x => x.set && x.l.freedTo);
+  const sav = allLines(b, (l, c) => c.type === 'savings'), tl = incTransfers(b);
+  return `<div class="card" id="endCard"><h2>Lån og poster der slutter ${soon ? stBadge(soon, 'mangler plan') : allPlan ? stBadge(0, '', 'Plan lagt') : ''}<span class="hint">frigjorte penge</span></h2>${items.map(({l, c, e, set, ne}) => {
     const amt = Math.round(monthlyEq(l)), nm = e.m === 11 ? {y: e.y + 1, m: 0} : {y: e.y, m: e.m + 1};
     return `<div class="idea" style="padding:10px 0;display:flex;gap:12px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:220px"><b>${esc(l.name)}</b> <span class="muted" style="font-size:13px">· ${esc(c.name)}</span>
       <div style="font-size:14px">${set ? 'Sidste betaling' : 'Noten siger sidste betaling'} <b>${MONL[e.m]} ${e.y}</b>${amt ? ` → frigør ca. <b>${kr(amt)}/md</b> fra ${MONL[nm.m]} ${nm.y}` : ''}</div></div>
@@ -1218,8 +1236,64 @@ function childCard(b){
     return `<div class="idea" style="padding:8px 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span aria-hidden="true">💶</span><span style="flex:1;min-width:220px"><b>${esc(k.name)}</b>: ${fmt(sc.amt)} kr ${schedLabel(sc)} i ${S.year}. ${kn ? `<span class="st-good">✓ ${ny}: ${esc(knownLabel(kn).replace('Kendt ændring: ', ''))}</span>` : `Nyt beløb for ${ny} er ikke noteret.`}</span><button class="btn small${kn ? ' ghost' : ''}" data-act="childKnown" data-c="${hit.c.id}" data-l="${hit.l.id}" data-ev="sats" data-m="1">${kn ? 'Ret' : 'Notér ' + ny + '-beløb'}</button></div>`; }).join('');
   const efter = sv ? kids.map(k => { const p = ymParse(k.born); if (p.y + 16 < +S.year) return ''; const g = (S.goals.items || {})[sv.l.id];
     return `<div class="idea" style="padding:8px 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span aria-hidden="true">🎒</span><span style="flex:1;min-width:220px"><b>${esc(k.name)}</b> og efterskole: 9. klasse starter typisk i august ${p.y + 15}, 10. klasse i august ${p.y + 16}.${g && g.deadline ? ` Målet for ${esc(sv.l.name.replace(/^overført til\s*/i, ''))} er sat til ${ymLabel(g.deadline)}.` : ''}</span><button class="btn small ghost" data-act="goalEdit" data-l="${sv.l.id}">${g ? 'Ret mål' : 'Sæt mål'}</button></div>`; }).join('') : '';
-  return `<div class="card"><h2 style="display:flex;align-items:center;gap:8px"><span style="flex:1">Børn og ydelser ${(new Date().getFullYear() === +S.year && new Date().getMonth() >= 9) ? stBadge(kids.filter(k => { const h = childLineFor(b, k.name); return h && detectSchedule(h.l.amounts).n && !knownChange(h.l, ny); }).length, 'nye satser mangler', (+S.year + 1) + ' opdateret') : ''}</span><button class="btn small ghost" data-act="children">Ret børn</button></h2>${evH || `<p class="muted" style="margin:0">Ingen ændringer i ydelserne i ${S.year}–${+S.year + 2}.</p>`}${satsH}${efter}
+  return `<div class="card"><h2 style="display:flex;align-items:center;gap:8px"><span style="flex:1">Børn og ydelser ${(new Date().getFullYear() === +S.year && new Date().getMonth() >= 9) ? stBadge(kids.filter(k => { const h = childLineFor(b, k.name); return h && detectSchedule(h.l.amounts).n && !knownChange(h.l, ny); }).length, 'nye satser mangler', (+S.year + 1) + ' opdateret') : ''}</span><button class="btn small ghost" data-act="children">Ret børn</button></h2>${evH || `<p class="muted" style="margin:0">Ingen ændringer i ydelserne i ${S.year}–${+S.year + 2}.</p>`}${satsH}
     <p class="muted" style="font-size:12.5px;margin:6px 0 0">Satserne reguleres hvert år – tjek de nye beløb på borger.dk.</p></div>`;
+}
+/* ---------- EFTERSKOLE ---------- */
+const EFS_PRICE = 90000, EFS_RATES = 10;
+function efsLine(b){ return b ? allLines(b, (l, c) => c.type === 'savings' && /efterskole/i.test(l.name))[0] || null : null; }
+function efsData(){ return Object.assign({price: {}, start: {}, rates: EFS_RATES}, S.hh.efterskole || {}); }
+function efsKids(){ const d = efsData(); return (S.hh.children || []).map(k => { const p = ymParse(k.born); if (!p) return null;
+  return {name: k.name, start: d.start[k.name] || ymStr(p.y + 16, 7), price: +(d.price[k.name] ?? EFS_PRICE)}; }).filter(Boolean).sort((a, b) => a.start.localeCompare(b.start)); }
+function efsDeposits(){
+  const ys = Object.keys(S.years).map(Number).sort((a, b) => a - b), dep = {}; let last = 0;
+  for (const y of ys){ const h = efsLine(S.years[y]); if (!h) continue; h.l.amounts.forEach((v, m) => { dep[y * 12 + m] = +v || 0; }); const nz = h.l.amounts.map(v => +v || 0).filter(v => v); if (nz.length) last = nz[nz.length - 1]; }
+  return {dep, last, maxT: ys.length ? ys[ys.length - 1] * 12 + 11 : 0};
+}
+function efsSim(extra = 0, xFrom = 0){
+  const d = efsData(), kids = efsKids(); if (!kids.length || d.balance == null || !d.asOf) return null;
+  const rates = Math.max(1, +d.rates || EFS_RATES), D = efsDeposits(), a = new Date(d.asOf + 'T12:00:00');
+  let t = a.getFullYear() * 12 + a.getMonth(); if (a >= lastBankDay(a.getFullYear(), a.getMonth())) t++;
+  const t0 = t, pay = {}, out = kids.map(k => { const p = ymParse(k.start), s0 = p.y * 12 + p.m; for (let i = 0; i < rates; i++) pay[s0 + i] = (pay[s0 + i] || []).concat({k: k.name, v: k.price / rates}); return Object.assign({}, k, {s0, short: 0, balAtStart: 0}); });
+  const end = Math.max(...out.map(k => k.s0 + rates - 1)); let bal = +d.balance;
+  for (; t <= end; t++){
+    const st = out.find(k => k.s0 === t); if (st) st.balAtStart = Math.round(bal);
+    for (const x of pay[t] || []){ if (bal >= x.v) bal -= x.v; else { out.find(k => k.name === x.k).short += x.v - bal; bal = 0; } }
+    bal += (t <= D.maxT ? (D.dep[t] || 0) : D.last) + (t >= xFrom ? extra : 0);
+  }
+  out.forEach(k => { k.short = Math.round(k.short); });
+  return {kids: out, rates, t0, total: out.reduce((s2, k) => s2 + k.short, 0), monthly: D.last, end};
+}
+function efsExtra(xFrom){ const base = efsSim(); if (!base || !base.total) return 0; let lo = 0, hi = 20000; if (efsSim(hi, xFrom).total > 0) return null;
+  while (hi - lo > 10){ const mid = Math.round((lo + hi) / 2); if (efsSim(mid, xFrom).total > 0) lo = mid; else hi = mid; } return Math.ceil(hi / 50) * 50; }
+function efsCard(b){
+  const kids = efsKids(), line = efsLine(remBudget() || b); if (!kids.length || !line) return '';
+  const now = new Date(), d = efsData(), sim = efsSim(); if (kids.every(k => ymParse(k.start).y * 12 + 9 < now.getFullYear() * 12 + now.getMonth())) return '';
+  const head = (badge) => `<h2 style="display:flex;gap:8px;align-items:center"><span style="flex:1">Efterskole – 10. klasse ${badge}</span><button class="btn small ghost" data-act="efsEdit">Ret</button></h2>`;
+  if (!sim) return `<div class="card">${head('<span class="badge warn stb">⚠ saldo mangler</span>')}<p style="margin:0 0 10px">Skriv saldoen på efterskoleopsparingen i dag, så regner appen ud, hvor meget der er sparet op, når ${kids.map(k => esc(k.name) + ' starter (' + ymLabel(k.start) + ')').join(' og ')}, og hvad der evt. skal betales over budgettet i skoleåret.</p><button class="btn small primary" data-act="efsEdit">Skriv saldo</button></div>`;
+  const ny = String(now.getFullYear() + 1), yA = S.years[ny] ? ny : String(now.getFullYear()), x = sim.total ? efsExtra(+yA === now.getFullYear() ? now.getFullYear() * 12 + now.getMonth() : +yA * 12) : 0;
+  const rows = sim.kids.map(k => { const perRate = Math.round(k.price / sim.rates), cov = k.price - k.short;
+    return `<div class="idea" style="padding:9px 0"><div style="display:flex;gap:10px;align-items:baseline;flex-wrap:wrap"><b style="flex:1;min-width:160px">🎒 ${esc(k.name)} · ${ymLabel(k.start)}</b><span class="num" style="white-space:nowrap">${kr(k.price)} <span class="muted" style="font-size:12px">· ${sim.rates} rater à ${kr(perRate)}</span></span></div>
+      <div style="font-size:13.5px;margin-top:3px">${k.short ? `Opsparingen dækker ca. <b>${kr(cov)}</b> (${Math.round(cov / k.price * 100)} %). Resten, <b>${kr(k.short)}</b>, svarer til ca. <b>${kr(Math.ceil(k.short / sim.rates / 50) * 50)}/md</b> over budgettet i skoleåret.` : `<span class="st-good">✓ Dækket af opsparingen</span> <span class="muted">– ca. ${kr(k.balAtStart)} på kontoen ved start</span>`}</div></div>`; }).join('');
+  return `<div class="card" id="efsCard">${head(sim.total ? `<span class="badge warn stb">⚠ mangler ${kr(sim.total)}</span>` : '<span class="badge good stb">✓ Dækket</span>')}
+    <p class="muted" style="margin:0 0 4px;font-size:13px">Saldo ${kr(+d.balance)} pr. ${esc(dkDate(d.asOf))} · indbetaling ${kr(sim.monthly)}/md til ${esc(line.l.name.replace(/^overført til\s*/i, ''))} · pris pr. elev efter statsstøtte</p>
+    ${rows}
+    ${sim.total ? `<div class="box" style="margin-top:8px"><h4 style="margin:0 0 4px">Det er helt i orden ikke at nå det hele</h4><p style="margin:0;font-size:13.5px">Efterskolen betales i rater hen over skoleåret, så resten kan tages af budgettet i de måneder. ${x ? `Vil I spare det hele op, skal opsparingen hæves med ca. <b>${kr(x)}/md</b> (til ${kr(sim.monthly + x)}/md).` : 'Det er ikke realistisk at spare det hele op inden start.'}</p>
+      ${x ? `<button class="btn small" data-act="efsApply" data-v="${x}" data-y="${yA}" style="margin-top:8px">Læg +${kr(x)}/md ind i ${yA}</button>` : ''}</div>` : ''}
+    <p class="muted" style="font-size:12.5px;margin:8px 0 0">Prisen efter statsstøtte afhænger af husstandsindkomsten – brug skolens prisberegner eller <a href="https://www.efterskolerne.dk" target="_blank" rel="noopener">efterskolerne.dk</a>, og ret prisen, når I kender skolen.</p></div>`;
+}
+function efsModal(){
+  const d = efsData(), kids = efsKids();
+  openModal(`<h2>Efterskole – 10. klasse</h2><p class="muted" style="margin:0 0 12px">Saldoen bruges som udgangspunkt, og de månedlige indbetalinger hentes fra budgettet.</p>
+    <div class="row2"><label class="field">Saldo på efterskoleopsparingen i dag (kr)<input class="inp num" id="efB" inputmode="decimal" value="${d.balance != null ? fmt(d.balance) : ''}"></label>
+    <label class="field">Antal rater i skoleåret<input class="inp num" id="efR" inputmode="numeric" value="${esc(d.rates || EFS_RATES)}"></label></div>
+    ${kids.map((k, i) => { const p = ymParse(k.start); return `<h4 style="margin:14px 0 6px">${esc(k.name)}</h4><div class="row3" data-ek="${esc(k.name)}"><label class="field">Start<select class="inp" data-k="m">${MONL.map((m, j) => `<option value="${j}" ${p.m === j ? 'selected' : ''}>${m}</option>`).join('')}</select></label><label class="field">År<input class="inp num" data-k="y" inputmode="numeric" value="${p.y}"></label><label class="field">Pris efter støtte (kr)<input class="inp num" data-k="p" inputmode="decimal" value="${fmt(k.price)}"></label></div>`; }).join('')}
+    <p class="muted" style="font-size:12.5px;margin:10px 0 0">Typisk 70.000–110.000 kr for et skoleår efter statsstøtte – afhænger af skolen og jeres indkomst.</p>
+    <div class="acts"><span class="sp"></span><button class="btn" data-act="close">Annuller</button><button class="btn primary" data-act="efGo">Gem</button></div>`, sheet => {
+    MODAL_ACTS = { efGo(){ const nd = {balance: $('#efB').value.trim() === '' ? null : parseNum($('#efB').value), asOf: todayStr(), rates: Math.max(1, parseInt($('#efR').value) || EFS_RATES), price: {}, start: {}};
+      $$('[data-ek]', sheet).forEach(r => { const g = k => r.querySelector(`[data-k="${k}"]`).value; nd.price[r.dataset.ek] = parseNum(g('p')) || EFS_PRICE; nd.start[r.dataset.ek] = ymStr(parseInt(g('y')) || new Date().getFullYear(), +g('m')); });
+      S.hh = Object.assign({}, S.hh, {efterskole: nd}); saveHH(); closeModal(); render(); toast('Efterskoleplanen er gemt'); } };
+  });
 }
 function childrenModal(){
   const b = B(), names = childNames(b), kids = names.map(n => (S.hh.children || []).find(k => norm(k.name) === norm(n)) || {name: n, born: ''});
@@ -2048,7 +2122,7 @@ function reminderItems(b){
       items.push(['🛡', `${g.names.join(', ')}${g.prov ? ' (' + g.prov + ')' : ''} fornyes ${dd(g.rd)} – ${dl > now ? 'opsig senest ' + dd(dl) + ', hvis I vil skifte' : 'fristen er passeret, men I kan skifte med kort varsel mod gebyr'}`, 'href', '#forsikringer']); } }
   const rs = reviewState(); if (rs && rs.isDue) items.push(['🛡', `Tid til forsikringsgennemgang${rs.r.lastSwitch ? ' – ' + REVIEW_YEARS + ' år siden skiftet' : ''}${rs.canSnooze ? '' : ' (kan ikke udsættes mere)'}`, 'act', 'revOpen']);
   { const nowd = new Date(), py = String(nowd.getFullYear() - 1); if (nowd.getMonth() <= 1 && S.years[py] && !(S.years[py].reportSeen)) items.push(['📋', `Årsopgørelsen for ${py} er klar`, 'act', 'yearReport']); }
-  { const nd = S.years[String(new Date().getFullYear() + 1)]; if (nd && nd.draft && String(+b.year) !== nd.year + '' ) items.push(['📝', `Udkast til budget ${nd.year} står klar – gennemse og godkend`, 'year2', String(nd.year)]); }
+  { const nd = S.years[String(new Date().getFullYear() + 1)]; if (nd && nd.draft && String(+b.year) !== nd.year + '' ) { const sc = saldoCheck(nd); items.push(['📝', `Udkast til budget ${nd.year} står klar – gennemse og godkend${sc && !sc.ok ? ` (laveste saldo ${kr(sc.min)} i ${MONL[sc.minM]} – hæv overførslen ${kr(sc.per)} pr. person i ${sc.minM ? 'januar–' + MONL[sc.minM] : 'januar'})` : ''}`, 'year2', String(nd.year)]); } }
   { const nf = openFinds().length; if (nf) items.push(['🧾', `${nf} prisændring${nf > 1 ? 'er' : ''} fundet i jeres mails – gennemse`, 'act', 'finds']); }
   { const mk = chgMissing(); if (mk) items.push(['🔌', `Notér opladning for ${ymNice(mk)} i Ladeaftale-tjek`, 'act', 'chgAdd']); const sm = chgSummary(); if (sm && sm.diff > chgP().threshold) items.push(['🔌', `${chgP().provider} koster ca. ${kr(sm.diff)} mere om året end ${sm.bestName.toLowerCase()} – se Ladeaftale-tjek`, 'href', '#el']); }
   { const cu = cleanupCandidates(b).filter(x => x.def).length; if (cu && !b.cleanSeen) items.push(['🧹', `${cu} post${cu > 1 ? 'er' : ''} uden beløb kan ryddes op`, 'act', 'cleanup']); }
@@ -2060,13 +2134,17 @@ function reminderItems(b){
   { const ye = yearEndState(); if (ye && ye.left) items.push(['🗓', `Årsskifte ${ye.y} → ${ye.y + 1}: ${ye.left} punkt${ye.left > 1 ? 'er' : ''} mangler på tjeklisten`, 'act', 'goYE']); }
   { const sm = chgSummary(), st = chgStreak(); if (sm && sm.diff <= chgP().threshold && st >= 6) items.push(['⚡', `${sm.bestName} har været billigere end ${chgP().provider} ${st} måneder i træk – overvej at skifte ladeaftale`, 'href', '#el']); }
   try { taxReminders().forEach(x => items.push(x)); } catch (e){}
+  try { const ls = loanState(); if (ls.miss.length && !ls.ck.date) items.push(['🏡', 'Udfyld realkreditlånets type, rente og restgæld (eller upload årsoversigten), så Claude kan tjekke omlægning', 'href', '#besparelser']); if (ls.act) items.push(['🏠', `Claude foreslår at undersøge en omlægning af realkreditlånet – se Realkredit-tjek`, 'href', '#besparelser']); } catch (e){}
+  try { endingSoon(remBudget()).forEach(x => { const amt = Math.round(monthlyEq(x.l)), nm = x.e.m === 11 ? {y: x.e.y + 1, m: 0} : {y: x.e.y, m: x.e.m + 1};
+    items.push(['💸', x.set ? `${x.l.name}: sidste betaling ${MONL[x.e.m]} ${x.e.y}${amt ? ` – frigør ca. ${kr(amt)}/md fra ${MONL[nm.m]}` : ''}. Læg en plan for pengene` : `${x.l.name} slutter måske ${MONL[x.e.m]} ${x.e.y} (ifølge noten) – bekræft slutdatoen`, 'act', 'goEnd']); }); } catch (e){}
+  try { if (efsKids().length && efsLine(b) && !efsSim() && efsCard(b)) items.push(['🎒', 'Skriv saldoen på efterskoleopsparingen, så regner appen efterskoleplanen ud', 'act', 'efsEdit']); } catch (e){}
   const pend = b.linked ? pendingFromPrev(S.year).length : 0;
   if (pend) items.push(['🔄', `${pend} ændring${pend > 1 ? 'er' : ''} fra ${+S.year - 1} venter på din godkendelse`, 'act', 'syncReview']);
   const nx = S.years[String(+b.year + 1)];
   if (nx && nx.linked){ const p2 = pendingFromPrev(String(+b.year + 1)).length; if (p2) items.push(['🔄', `${p2} ændring${p2 > 1 ? 'er' : ''} i år venter på at komme med i ${+b.year + 1}`, 'year', String(+b.year + 1)]); }
   return items;
 }
-const REM_LOW = ['🧹', '📋', '🔌', '🔄'];
+const REM_LOW = ['🧹', '📋', '🔌', '🔄', '🎒', '🏡'];
 function remindersHtml(b, yeShown){
   const all = reminderItems(b).filter(x => !(yeShown && x[3] === 'goYE')); if (!all.length) return '';
   const hi = all.filter(x => !REM_LOW.includes(x[0])), lo = all.filter(x => REM_LOW.includes(x[0])), items = hi.concat(lo), show = Math.max(4, hi.length), more = items.length - show, row = remRow;
@@ -2223,7 +2301,7 @@ function buildNextYear(from, o){
     const amt = Math.round(monthlyEq(s0)), m0 = e.y === nb.year ? e.m + 1 : 0; if (!amt || m0 > 11) continue;
     const add = (hit, a) => { for (let m = m0; m < 12; m++) hit.l.amounts[m] = (+hit.l.amounts[m] || 0) + a; if (e.y === nb.year) hit.l.freedAdd = (hit.l.freedAdd || []).concat({from: s0.id, m: m0, amt: a}); };
     if (s0.freedTo.startsWith('save:')){ const hit = findLineIn(nb, s0.freedTo.slice(5)); if (hit){ add(hit, amt); chg(hit.c, hit.l, `+${fmt(amt)} kr/md frigjort fra ${s0.name}`); } }
-    else if (s0.freedTo === 'lower'){ const tl = transferLines(nb); if (tl.length){ const per = Math.round(amt / tl.length); tl.forEach(l => { const hit = findLineIn(nb, l.id); add(hit, -per); chg(hit.c, hit.l, `−${fmt(per)} kr/md (${s0.name} er betalt ud)`); }); } }
+    else if (s0.freedTo === 'lower'){ const tl = incTransfers(nb); if (tl.length){ const per = Math.round(amt / tl.length); tl.forEach(l => { const hit = findLineIn(nb, l.id); add(hit, -per); chg(hit.c, hit.l, `−${fmt(per)} kr/md (${s0.name} er betalt ud)`); }); } }
   }
   nb.categories.forEach(c => { c.lines = c.lines.filter(l => { if (l.ends && +l.ends < +nb.year){ const k = changes.findIndex(x => x.cat === c.name && x.name === l.name); if (k >= 0) changes.splice(k, 1); const src = findLineIn(from, l.id); changes.push({cat: c.name, name: l.name, a: src ? sum(src.l.amounts) : 0, n: 0, notes: ['Udgået – fjernes'], review: []}); return false; } return true; }); });
   nb.categories.forEach(c => c.lines.forEach(l => { if (l.next && +l.next.year <= +nb.year) delete l.next; delete l.endBackup; })); delete nb.cleanSeen; delete nb.draft; delete nb.reportSeen;
@@ -2524,6 +2602,45 @@ function vEl(){
   const P = chgP();
   return `<h1>El og opladning</h1><p class="sub">${esc(P.provider)} (ladeabonnement) og ${esc(P.elProvider)} (elregning). Tallene hentes hver måned fra jeres mails af en planlagt opgave – eller tilføjes med “+ Tilføj måned”.</p>` + chgCard();
 }
+/* ---------- REALKREDIT-TJEK ---------- */
+const LOAN_KINDS = ['Fast rente', 'Variabel rente (F1–F5)', 'Kort rente (F-kort, Cibor/Cita)', 'Rentetilpasning med loft'];
+function mortgageLines(b){ return b ? allLines(b, (l, c) => /realkredit|totalkredit|nykredit|bolig\s?lån/i.test(l.name) && !l.oneOff && sum(l.amounts) > 0) : []; }
+function loanState(){ const ck = (S.loans || {}).check || {}, b = remBudget(), L = mortgageLines(b), miss = L.filter(({l}) => { const m = ((S.loans || {}).lines || {})[l.id] || {}; return !m.kind || !m.kupon || !m.rest; });
+  return {ck, L, miss, act: ck.verdict === 'overvej' && !(ck.seen === ck.date)}; }
+function loanCard(){
+  const st = loanState(); if (!st.L.length) return '';
+  const ck = st.ck, ml = (S.loans || {}).lines || {};
+  const badge = ck.verdict === 'overvej' ? '<span class="badge warn stb">⚠ Overvej omlægning</span>' : ck.verdict === 'hold' ? stBadge(0, '', 'Ingen grund til at omlægge') : st.miss.length ? '<span class="badge warn stb">⚠ oplysninger mangler</span>' : '';
+  const rows = st.L.map(({l}) => { const m = ml[l.id] || {};
+    const det = [m.kind, m.kupon && 'kupon ' + String(m.kupon).replace('.', ',') + ' %', m.rest && 'restgæld ' + kr(+m.rest), m.end && 'udløb ' + m.end, m.bidrag && 'bidrag ' + String(m.bidrag).replace('.', ',') + ' %', m.afdrag === 'nej' ? 'afdragsfrit' : '', m.kurs && 'kurs ' + String(m.kurs).replace('.', ',')].filter(Boolean).join(' · ');
+    return `<div class="idea" style="padding:9px 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:200px"><b>${esc(l.name)}</b><div class="muted" style="font-size:12.5px">${det ? esc(det) : 'Lånetype, kuponrente og restgæld mangler'}${m.src ? ' · ' + esc(m.src) : ''}</div></span><button class="btn small ${det ? 'ghost' : 'primary'}" data-act="loanEdit" data-l="${l.id}">${det ? 'Ret' : 'Udfyld'}</button></div>
+      <details class="fold" style="margin:0 0 6px"><summary style="font-size:13px">Årsoversigt og lånedokumenter${((S.docs.lines || {})[l.id] || []).length ? ' (' + ((S.docs.lines || {})[l.id] || []).length + ')' : ''}</summary>${docsHtml(l.id)}</details>`; }).join('');
+  return `<div class="card" id="loanCard"><h2>Realkredit-tjek ${badge}</h2>
+    <p class="muted" style="margin:0 0 6px;font-size:13px">Claude sammenligner den 16. hver måned jeres lån med de aktuelle renter og kurser og giver besked, hvis det kan betale sig at lægge om.</p>
+    ${rows}
+    ${ck.date ? `<div class="box" style="margin-top:8px"><h4 style="margin:0 0 4px">Seneste tjek ${esc(dkDate(ck.date))}</h4><div class="ai">${md(ck.text || '')}</div>${ck.verdict === 'overvej' && ck.seen !== ck.date ? `<button class="btn small" data-act="loanSeen" style="margin-top:6px">Set – jeg kontakter banken</button>` : ''}</div>` : `<p class="muted" style="font-size:13px;margin:8px 0 0">Første tjek kommer den 16. ${st.miss.length ? '– udfyld lånets oplysninger eller upload årsoversigten fra Totalkredit/banken, så Claude kan regne på det.' : ''}</p>`}
+    <details class="fold" style="margin-top:8px"><summary>Sådan vurderes en omlægning</summary><ul style="margin:6px 0 0;padding-left:20px;font-size:13.5px;color:var(--ink-2)">
+      <li><b>Ned i rente:</b> Kan typisk betale sig, når et nyt fastforrentet lån har ca. 1 procentpoint lavere kuponrente – mindre ved stor restgæld og lang løbetid. Omkostninger er ofte 10.000–20.000 kr.</li>
+      <li><b>Op i rente:</b> Når renterne stiger, falder kursen på et fastforrentet lån. Under ca. kurs 90 kan man købe lånet tilbage billigt og nedbringe gælden – men ydelsen stiger.</li>
+      <li><b>Variabel rente:</b> Tjek næste rentetilpasning og om et fastforrentet lån giver mere ro i budgettet.</li>
+      <li>Få altid et konkret regnestykke fra banken (fx “omlægningsberegning”), før I beslutter noget.</li></ul></details></div>`;
+}
+function loanModal(id){
+  const hit = findLineIn(remBudget() || B(), id); if (!hit) return; const m = ((S.loans || {}).lines || {})[id] || {};
+  openModal(`<h2>${esc(hit.l.name)}</h2><p class="muted" style="margin:0 0 12px">Står i lånets årsoversigt eller i netbanken under lånet.</p>
+    <div class="row2"><label class="field">Lånetype<select class="inp" id="lnK"><option value="">–</option>${LOAN_KINDS.map(k => `<option ${m.kind === k ? 'selected' : ''}>${k}</option>`).join('')}</select></label>
+    <label class="field">Kuponrente (%)<input class="inp num" id="lnC" inputmode="decimal" value="${esc(m.kupon ? String(m.kupon).replace('.', ',') : '')}" placeholder="fx 4"></label></div>
+    <div class="row2" style="margin-top:8px"><label class="field">Restgæld (kr)<input class="inp num" id="lnR" inputmode="decimal" value="${m.rest ? fmt(m.rest) : ''}"></label>
+    <label class="field">Udløbsår<input class="inp num" id="lnE" inputmode="numeric" value="${esc(m.end || '')}" placeholder="fx 2053"></label></div>
+    <div class="row2" style="margin-top:8px"><label class="field">Bidragssats (%)<input class="inp num" id="lnB" inputmode="decimal" value="${esc(m.bidrag ? String(m.bidrag).replace('.', ',') : '')}"></label>
+    <label class="field">Afdrag<select class="inp" id="lnA"><option value="ja" ${m.afdrag !== 'nej' ? 'selected' : ''}>Med afdrag</option><option value="nej" ${m.afdrag === 'nej' ? 'selected' : ''}>Afdragsfrit</option></select></label></div>
+    <label class="field" style="margin-top:8px">Fondskode / obligationsserie (valgfri)<input class="inp" id="lnS" value="${esc(m.serie || '')}" placeholder="fx DK0009..."></label>
+    <div class="acts"><span class="sp"></span><button class="btn" data-act="close">Annuller</button><button class="btn primary" data-act="lnGo">Gem</button></div>`, () => {
+    MODAL_ACTS = { lnGo(){ const v = id2 => $(id2).value.trim(), num = x => x === '' ? null : parseNum(x);
+      const nd = Object.assign({}, m, {kind: v('#lnK'), kupon: num(v('#lnC')), rest: num(v('#lnR')), end: v('#lnE'), bidrag: num(v('#lnB')), afdrag: v('#lnA'), serie: v('#lnS'), src: 'indtastet', date: todayStr()});
+      S.loans = Object.assign({lines: {}}, S.loans); S.loans.lines = Object.assign({}, S.loans.lines, {[id]: nd}); saveLoans(); closeModal(); render(); toast('Gemt'); } };
+  });
+}
 function vSavings(){
   const b = B(), items = analyze(b), t = svTotals(items);
   const manual = Object.entries(S.sv.items).filter(([id]) => id.startsWith('manual:'));
@@ -2535,6 +2652,7 @@ function vSavings(){
   </div>`;
   const all = items.concat(manual.map(([id, st]) => ({id, icon: '✍', title: st.title, text: st.text || '', pot: st.pot || null, manual: true})));
   const closed = it => ['gennemfoert', 'droppet'].includes((S.sv.items[it.id] || {}).status), op = all.filter(it => !closed(it)), cl = all.filter(closed);
+  h += loanCard();
   h += `<div class="card"><h2>Forslag til ${esc(S.year)}${cl.length ? ` <span class="hint">${op.length} åbne</span>` : ''}</h2>${op.map(it => svRow(it)).join('') || '<p class="muted">Ingen åbne forslag lige nu – flot!</p>'}
     ${cl.length ? `<details class="fold" style="margin-top:10px"><summary>Gennemførte og ikke relevante (${cl.length})</summary>${cl.map(it => svRow(it)).join('')}</details>` : ''}
     <div style="padding-top:12px"><button class="btn small" data-act="addSv">+ Tilføj egen besparelse</button></div></div>`;
@@ -2559,7 +2677,7 @@ function svRow(it){
 document.addEventListener('change', e => {
   const t = e.target;
   if (t.dataset.svs){ const it = svItem(t.dataset.svs); it.status = t.value; if (t.value === 'gennemfoert' && !it.realized){ const found = analyze(B()).find(x => x.id === t.dataset.svs); if (found && found.pot) it.realized = found.pot; else if (S.sv.items[t.dataset.svs]?.pot) it.realized = S.sv.items[t.dataset.svs].pot; } it.updated = new Date().toISOString().slice(0, 10); saveSv(); render(); }
-  if (t.dataset.freed){ const hit = findLineIn(B(), t.dataset.freed); if (hit){ t.value ? hit.l.freedTo = t.value : delete hit.l.freedTo; propagateEnd(hit.l); saveYear(); toast(t.value ? 'Plan gemt – bruges i budgettet, når betalingen slutter' : 'Plan fjernet'); } }
+  if (t.dataset.freed){ const hit = findLineIn(B(), t.dataset.freed); if (hit){ t.value ? hit.l.freedTo = t.value : delete hit.l.freedTo; propagateEnd(hit.l); saveYear(); render(); toast(t.value ? 'Plan gemt – bruges i budgettet, når betalingen slutter' : 'Plan fjernet'); } }
   if (t.id === 'yearSel'){ S.year = t.value; store.set('budget.year', S.year); S.ai = null; S.recMonth = null; render(); }
   if (t.id === 'fileIn' && t.files[0]){ importExcel(t.files[0]); t.value = ''; }
   if (t.id === 'backupIn' && t.files[0]){ importBackup(t.files[0]); t.value = ''; }
@@ -3169,14 +3287,14 @@ function exportModal(){
   });
 }
 
-function backupData(){ return {format: 'familiebudget-backup', version: 1, exported: new Date().toISOString(), years: S.years, ins: S.ins, hh: S.hh, sv: S.sv, quotes: S.quotes, goals: S.goals, rules: S.rules, docs: S.docs, insrev: S.insrev, review: S.review, charging: S.chg, finds: S.finds}; }
+function backupData(){ return {format: 'familiebudget-backup', version: 1, exported: new Date().toISOString(), years: S.years, ins: S.ins, hh: S.hh, sv: S.sv, quotes: S.quotes, goals: S.goals, rules: S.rules, docs: S.docs, insrev: S.insrev, review: S.review, charging: S.chg, finds: S.finds, loans: S.loans}; }
 async function importBackup(file){
   let d;
   try { d = JSON.parse(await file.text()); } catch (e){ toast('Filen kunne ikke læses'); return; }
   if (d && d.app === 'familiebudget' && d.docs){ // datafil fra GitHub-synk
     const o = {years: {}, quotes: {}};
     for (const [path, v] of Object.entries(d.docs)){ if (!v || v.deleted) continue; const [col, id] = path.split('/');
-      if (col === 'budgets') o.years[id] = v.data; else if (col === 'quotes') o.quotes[id] = v.data; else if (path === 'insurance/meta') o.ins = v.data; else if (path === 'settings/household') o.hh = v.data; else if (path === 'savings/status') o.sv = v.data; else if (path === 'settings/goals') o.goals = v.data; else if (path === 'settings/bankrules') o.rules = v.data; else if (path === 'docs/index') o.docs = v.data; else if (path === 'settings/insreview') o.insrev = v.data; else if (path === 'insurance/review') o.review = v.data; else if (path === 'settings/charging') o.charging = v.data; else if (path === 'settings/pricefinds') o.finds = v.data; }
+      if (col === 'budgets') o.years[id] = v.data; else if (col === 'quotes') o.quotes[id] = v.data; else if (path === 'insurance/meta') o.ins = v.data; else if (path === 'settings/household') o.hh = v.data; else if (path === 'savings/status') o.sv = v.data; else if (path === 'settings/goals') o.goals = v.data; else if (path === 'settings/bankrules') o.rules = v.data; else if (path === 'docs/index') o.docs = v.data; else if (path === 'settings/insreview') o.insrev = v.data; else if (path === 'insurance/review') o.review = v.data; else if (path === 'settings/charging') o.charging = v.data; else if (path === 'settings/pricefinds') o.finds = v.data; else if (path === 'settings/loans') o.loans = v.data; }
     d = Object.assign({format: 'familiebudget-backup'}, o);
   }
   if (d && d.format === 'familiebudget-backup' && !d.years && (d.charging || d.finds)) d.years = {};
@@ -3187,6 +3305,7 @@ async function importBackup(file){
     if (d.ins){ S.ins = d.ins; saveIns(); } if (d.hh){ S.hh = d.hh; saveHH(); } if (d.sv){ S.sv = d.sv; saveSv(); }
     if (d.finds && d.finds.items){ S.finds = {items: Object.assign({}, (S.finds || {}).items, d.finds.items)}; saveFinds(); }
     if (d.charging && d.charging.months){ S.chg = Object.assign({}, S.chg, d.charging, {months: Object.assign({}, (S.chg || {}).months, d.charging.months)}); saveChg(); }
+    if (d.loans){ S.loans = d.loans; saveLoans(); }
     if (d.insrev){ S.insrev = d.insrev; saveInsrev(); } if (d.review){ S.review = d.review; saveReview(); }
     if (d.goals){ S.goals = d.goals; saveGoals(); } if (d.rules){ S.rules = d.rules; saveRules(); } if (d.docs){ S.docs = d.docs; saveDocs(); }
     for (const q of Object.values(d.quotes || {})){ S.quotes[q.id] = q; await saveQuote(q); }
@@ -3244,6 +3363,17 @@ const ACTS = {
   known(){ knownModal(); }, code(){ codeModal(); }, finds(){ findsModal(); },
   gotoYear(t){ S.year = t.dataset.y; store.set('budget.year', S.year); S.tab = 'budget'; history.replaceState(null, '', '#budget'); render(); },
   draftOk(){ const b = B(); delete b.draft; saveYear(); render(); toast('Budget ' + b.year + ' er godkendt'); },
+  saldoRaise(t){ const y = t.dataset.y, b = S.years[y], sc = saldoCheck(b); if (!sc || sc.ok || !sc.tl.length) return;
+    if (!confirm(`Hæv ${sc.tl.map(l => l.name).join(' og ')} med ${kr(sc.per)} i ${sc.minM ? 'januar–' + MONL[sc.minM] : 'januar'} ${y}?`)) return;
+    sc.tl.forEach(l => { for (let m = 0; m <= sc.minM; m++) l.amounts[m] = (+l.amounts[m] || 0) + sc.per; }); saveYear(y); render(); toast('Overførslerne i ' + y + ' er hævet – husk at rette dem i netbanken'); },
+  efsEdit(){ efsModal(); },
+  loanEdit(t){ loanModal(t.dataset.l); },
+  loanSeen(){ S.loans = Object.assign({lines: {}}, S.loans); S.loans.check = Object.assign({}, S.loans.check, {seen: (S.loans.check || {}).date}); saveLoans(); render(); },
+  history(){ if (window.FBHistory) window.FBHistory(); },
+  goEnd(){ const cy = String(new Date().getFullYear()); if (S.years[cy] && S.year !== cy){ S.year = cy; store.set('budget.year', S.year); } S.tab = 'oversigt'; history.replaceState(null, '', '#oversigt'); render(); setTimeout(() => { const e = document.getElementById('endCard'); if (e){ e.classList.remove('collapsed'); e.scrollIntoView({behavior: 'smooth', block: 'start'}); } }, 60); },
+  efsApply(t){ const x = +t.dataset.v, y = t.dataset.y, b = S.years[y], hit = b && efsLine(b); if (!hit || !x) return;
+    if (!confirm(`Læg ${kr(x)} ekstra pr. måned ind på ${hit.l.name} i ${y}?`)) return;
+    for (let m = 0; m < 12; m++) hit.l.amounts[m] = (+hit.l.amounts[m] || 0) + x; saveYear(y); render(); toast('Lagt ind i ' + y + ' – husk at rette overførslen i netbanken'); },
   draftRedo(){ const y = B().year; S.year = String(+y - 1); store.set('budget.year', S.year); render(); newYearModal(); },
   draftDel(){ const y = String(B().year); confirmModal(`Slet udkastet til ${y}? Det laves ikke automatisk igen – du kan selv oprette det med "+ Nyt år".`, 'Slet', () => { delete S.years[y]; delYearDoc(y); S.hh.draftSkip = (S.hh.draftSkip || []).concat(+y); saveHH(); pickYear(); render(); }); },
   chgAdd(t){ chgModal(t && t.dataset ? t.dataset.k : null); }, chgParams(){ chgParamsModal(); },

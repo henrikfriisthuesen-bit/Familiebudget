@@ -131,6 +131,18 @@
       const data = JSON.parse(text || '{}');
       return { sha: j.sha, docs: data.docs || {} };
     },
+    async fetchAt(ref){
+      const r = await fetch(this.url() + '?ref=' + encodeURIComponent(ref), { headers: this.headers(), cache: 'no-store' });
+      if (!r.ok) throw new Error('GitHub svarede ' + r.status);
+      const j = await r.json(); let text = j.content ? b64dec(j.content) : null;
+      if (!text){ const r2 = await fetch(j.git_url, { headers: this.headers(), cache: 'no-store' }); text = b64dec((await r2.json()).content); }
+      return JSON.parse(text || '{}').docs || {};
+    },
+    async history(){
+      const c = this.cfg, u = `https://api.github.com/repos/${encodeURIComponent(c.owner)}/${encodeURIComponent(c.repo)}/commits?path=${encodeURIComponent(c.path)}&sha=${encodeURIComponent(c.branch)}&per_page=60`;
+      const r = await fetch(u, { headers: this.headers(), cache: 'no-store' }); if (!r.ok) throw new Error('GitHub svarede ' + r.status);
+      return (await r.json()).map(x => ({ sha: x.sha, date: new Date(x.commit.committer.date || x.commit.author.date), msg: String(x.commit.message || '').split('\n')[0] }));
+    },
     async put(docs, sha){
       const body = { message: 'Budget opdateret ' + new Date().toLocaleString('da-DK'), content: b64enc(JSON.stringify({ app: 'familiebudget', version: 1, updated: new Date().toISOString(), docs }, null, 1)), branch: this.cfg.branch };
       if (sha) body.sha = sha;
@@ -183,6 +195,9 @@
     const css = document.createElement('style');
     css.textContent = `.syncbtn{gap:6px}.syncbtn.err{color:var(--crit-ink);border-color:var(--crit)}.syncbtn.off{color:var(--ink-3)}
       @media (max-width:899px){.syncbtn .sb-t{display:none}.top .sync{display:none}}
+      #histModal{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.38);display:flex;align-items:center;justify-content:center;padding:20px}
+      #histModal .sheet{max-width:620px;margin:0;max-height:90vh;overflow:auto}.hrow{display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}.hrow:last-child{border-bottom:0}
+      @media (max-width:640px){#histModal{align-items:flex-end;padding:0}}
       #syncModal{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.38);display:flex;align-items:center;justify-content:center;padding:20px}
       #syncModal .sheet{max-width:560px;margin:0}#syncModal ol{padding-left:20px;margin:6px 0;color:var(--ink-2);font-size:13.5px}#syncModal li{margin:3px 0}
       @media (max-width:640px){#syncModal{align-items:flex-end;padding:0}}`;
@@ -208,6 +223,7 @@
         <li>Kopiér nøglen og indsæt den her. Gør det samme på mobil, PC og Majbrits telefon.</li></ol>
         <p class="muted" style="font-size:12.5px">Nøglen gemmes kun i denne browser og sendes kun til GitHub.</p></details>
       <p class="muted" style="font-size:12.5px;margin:8px 0 0">Tip: Når du trykker “Gem og synk”, tilbyder browseren at gemme brugernavn og nøgle som en adgangskode. Så udfyldes de automatisk næste gang.</p>
+      ${Sync.cfg ? '<div class="box" style="margin-top:10px"><h4 style="margin:0 0 4px">Versionshistorik</h4><p class="muted" style="margin:0 0 8px;font-size:13px">Hver gang budgettet gemmes, bliver den tidligere version liggende på GitHub. Her kan du se, hvad der er ændret, og hente en tidligere version tilbage.</p><button type="button" class="btn small" id="sgHist">Vis tidligere versioner</button></div>' : ''}
       <div class="acts">${Sync.cfg ? '<button type="button" class="btn danger" id="sgOff">Slå synk fra</button>' : ''}<span class="sp"></span><button type="button" class="btn" id="sgClose">Luk</button>${Sync.cfg ? '<button type="button" class="btn" id="sgNow">Synk nu</button>' : ''}<button type="submit" class="btn primary" id="sgSave">Gem og synk</button></div></form>`;
     document.body.appendChild(m);
     const close = () => m.remove();
@@ -215,6 +231,7 @@
     m.querySelector('#sgClose').onclick = close;
     const off = m.querySelector('#sgOff'); if (off) off.onclick = () => { Sync.save(null); close(); };
     const now = m.querySelector('#sgNow'); if (now) now.onclick = async () => { close(); await Sync.run(); };
+    const hb = m.querySelector('#sgHist'); if (hb) hb.onclick = () => { close(); openHistory(); };
     m.querySelector('#sgForm').onsubmit = async ev => { ev.preventDefault();
       const v = id => m.querySelector(id).value.trim();
       const cfg = { owner: v('#sgOwner'), repo: v('#sgRepo'), branch: v('#sgBranch') || 'main', path: v('#sgPath') || 'budget-data.json', token: v('#sgToken') };
@@ -224,6 +241,40 @@
       if (Sync.status === 'error'){ m.querySelector('#sgSave').textContent = 'Gem og synk'; alertIn(m, Sync.msg); } else close();
     };
   }
+  /* ---------- versionshistorik ---------- */
+  const DOCNAME = p => { const m = p.match(/^budgets\/(\d{4})$/); if (m) return 'Budget ' + m[1];
+    return ({ 'settings/household': 'Husstand, skat, overførsler og påmindelser', 'insurance/meta': 'Forsikringer – policer og dækninger', 'insurance/review': 'Forsikringsgennemgang', 'settings/insreview': 'Forsikringsgennemgang – datoer', 'settings/pricefinds': 'Prisfund fra mails', 'settings/charging': 'Ladeaftale-tjek', 'settings/goals': 'Opsparingsmål', 'savings/status': 'Besparelser – status', 'settings/bankrules': 'Regler for kontoudtog', 'docs/index': 'Vedhæftede dokumenter', 'settings/loans': 'Realkredit-tjek' })[p] || (p.startsWith('quotes/') ? 'Tilbud: ' + p.slice(7) : p); };
+  const liveOf = d => d && !d.deleted ? d.data : undefined;
+  function budgetDiff(a, b){ const L = x => { const o = {}; ((x || {}).categories || []).forEach(c => (c.lines || []).forEach(l => { o[l.id] = l; })); return o; }; const A = L(a), B = L(b); let ch = 0, add = 0, del = 0;
+    Object.keys(B).forEach(k => { if (!A[k]) add++; else if (JSON.stringify(A[k]) !== JSON.stringify(B[k])) ch++; }); Object.keys(A).forEach(k => { if (!B[k]) del++; });
+    return [ch && ch + ' post' + (ch > 1 ? 'er' : '') + ' ændret', add && add + ' tilføjet', del && del + ' fjernet'].filter(Boolean).join(', ') || 'andre ændringer (fx afstemning eller indstillinger)'; }
+  const whoOf = msg => /^Claude:/.test(msg) ? '🤖 ' + msg : /^Budget opdateret/.test(msg) ? '📱 Gemt fra appen' : /^Dokument/.test(msg) ? '📎 ' + msg : msg;
+  async function openHistory(){
+    const m = document.createElement('div'); m.id = 'histModal';
+    m.innerHTML = `<div class="sheet" role="dialog" aria-modal="true"><h2>Versionshistorik</h2><p class="muted" style="margin:0 0 10px">Vælg en version for at se, hvad der er anderledes end nu. Intet ændres, før du trykker Gendan.</p><div id="hBody"><p class="muted">Henter versioner…</p></div><div class="acts"><span class="sp"></span><button type="button" class="btn" id="hClose">Luk</button></div></div>`;
+    document.body.appendChild(m); const close = () => m.remove(); m.querySelector('#hClose').onclick = close; m.addEventListener('mousedown', e => { if (e.target === m) close(); });
+    const body = m.querySelector('#hBody');
+    let list; try { list = await Sync.history(); } catch (e){ body.innerHTML = `<div class="banner err">Kunne ikke hente historikken: ${esc(e.message)}</div>`; return; }
+    const fmtD = d => d.toLocaleString('da-DK', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    const showList = () => { body.innerHTML = list.length ? list.map((v, i) => `<div class="hrow"><div style="flex:1;min-width:0"><b>${esc(fmtD(v.date))}</b>${i === 0 ? ' <span class="badge good">nuværende</span>' : ''}<div class="muted" style="font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(whoOf(v.msg))}</div></div>${i ? `<button type="button" class="btn small" data-h="${i}">Se ændringer</button>` : ''}</div>`).join('') : '<p class="muted">Ingen versioner endnu.</p>';
+      body.querySelectorAll('[data-h]').forEach(b => b.onclick = () => showVersion(list[+b.dataset.h])); };
+    async function showVersion(v){
+      body.innerHTML = '<p class="muted">Henter versionen…</p>';
+      let old; try { old = await Sync.fetchAt(v.sha); } catch (e){ body.innerHTML = `<div class="banner err">Kunne ikke hente versionen: ${esc(e.message)}</div>`; return; }
+      const paths = [...new Set([...Object.keys(old), ...Object.keys(st.docs)])].filter(p => JSON.stringify(liveOf(old[p]) ?? null) !== JSON.stringify(liveOf(st.docs[p]) ?? null)).sort();
+      const desc = p => { const a = liveOf(old[p]), b = liveOf(st.docs[p]); if (a === undefined) return 'fandtes ikke dengang – slettes ved gendannelse'; if (b === undefined) return 'er slettet siden – kommer tilbage'; return /^budgets\//.test(p) ? 'siden da: ' + budgetDiff(a, b) : 'ændret siden da'; };
+      body.innerHTML = `<p style="margin:0 0 8px"><b>${esc(fmtD(v.date))}</b> <span class="muted">· ${esc(whoOf(v.msg))}</span></p>
+        ${paths.length ? `<p class="muted" style="margin:0 0 6px;font-size:13px">Disse dele er anderledes nu. Vælg, hvad der skal hentes tilbage – resten bliver som det er.</p>${paths.map(p => `<label class="chk hrow" style="align-items:flex-start"><input type="checkbox" data-p="${esc(p)}" ${liveOf(old[p]) === undefined ? '' : 'checked'}><span><b>${esc(DOCNAME(p))}</b><div class="muted" style="font-size:12.5px">${esc(desc(p))}</div></span></label>`).join('')}
+        <div class="toolbar" style="margin-top:10px"><button type="button" class="btn" id="hBack">← Tilbage</button><span class="sp"></span><button type="button" class="btn primary" id="hGo">Gendan valgte</button></div>` : '<p class="muted">Denne version er magen til den nuværende.</p><button type="button" class="btn" id="hBack">← Tilbage</button>'}`;
+      body.querySelector('#hBack').onclick = showList;
+      const go = body.querySelector('#hGo'); if (go) go.onclick = () => { const sel = [...body.querySelectorAll('[data-p]:checked')].map(i => i.dataset.p); if (!sel.length) return;
+        if (!confirm(`Hent ${sel.length} del${sel.length > 1 ? 'e' : ''} tilbage fra ${fmtD(v.date)}? Den nuværende version gemmes stadig i historikken, så du kan fortryde.`)) return;
+        sel.forEach(p => { const d = liveOf(old[p]); st.docs[p] = d === undefined ? { deleted: true, t: Date.now() } : { data: clone(d), t: Date.now() }; });
+        st.pending = true; persist(); emit(); Sync.schedule(500); close(); alertBox('Gendannet ✓ – synkroniseres nu'); };
+    }
+    showList();
+  }
+  window.FBHistory = () => { if (Sync.cfg) openHistory(); else openSetup(); };
   function storageOK(){ const k = 'familiebudget.probe'; if (!lsSet(k, '1')) return false; const ok = lsGet(k) === '1'; try { localStorage.removeItem(k); } catch (e) {} return ok; }
   function askPersist(){ try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) {} }
   function alertIn(m, text){ let b = m.querySelector('.banner'); if (!b){ b = document.createElement('div'); m.querySelector('h2').after(b); } b.className = 'banner err'; b.textContent = text; }
@@ -231,7 +282,7 @@
   document.addEventListener('click', e => { if (e.target.closest('[data-act="syncSetup"]')){ e.preventDefault(); openSetup(); } });
 
   /* ---------- ny version ---------- */
-  const APP_VERSION = 'familiebudget-v43';
+  const APP_VERSION = 'familiebudget-v44';
   let verShown = false, verChecked = 0;
   async function checkVersion(){
     if (verShown || !navigator.onLine || Date.now() - verChecked < 5 * 60e3) return; verChecked = Date.now();

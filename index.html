@@ -747,13 +747,28 @@ function transferChanges(b, l){
   l.amounts.forEach((v, m) => { v = +v || 0; if (!v) return; if (cur != null && v !== cur) ch.push({m, from: cur, to: v}); cur = v; });
   return ch;
 }
+function easterDate(y){ const a = y % 19, b2 = Math.floor(y / 100), c = y % 100, d = Math.floor(b2 / 4), e = b2 % 4, f = Math.floor((b2 + 8) / 25), g = Math.floor((b2 - f + 1) / 3), h = (19 * a + b2 - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451), mo = Math.floor((h + l - 7 * m + 114) / 31), da = ((h + l - 7 * m + 114) % 31) + 1; return new Date(y, mo - 1, da); }
+function dkBankHolidays(y){ const e = easterDate(y), add = n => { const d = new Date(e); d.setDate(d.getDate() + n); return d; };
+  return [new Date(y, 0, 1), add(-3), add(-2), add(1), add(39), add(40), add(50), new Date(y, 5, 5), new Date(y, 11, 24), new Date(y, 11, 25), new Date(y, 11, 26), new Date(y, 11, 31)].map(d => d.toDateString()); }
+function lastBankDay(y, m){ const hol = dkBankHolidays(y); const d = new Date(y, m + 1, 0); while (d.getDay() === 0 || d.getDay() === 6 || hol.includes(d.toDateString())) d.setDate(d.getDate() - 1); return d; }
+const WD = ['søndag', 'mandag', 'tirsdag', 'onsdag', 'torsdag', 'fredag', 'lørdag'];
+const bankDayTxt = d => `${WD[d.getDay()]} ${d.getDate()}. ${MONL[d.getMonth()]} ${d.getFullYear()}`;
+const trKey = (y, lid, m) => `${y}-${lid}-${m}`;
+/* Kommende ændringer i faste overførsler – vises fra ca. 45 dage før sidste bankdag i måneden og til de er markeret som rettet */
+function transferAlerts(){
+  const now = new Date(), done = S.hh.trDone || {}, out = [], y0 = now.getFullYear();
+  [y0, y0 + 1].forEach(y => { const b = S.years[String(y)]; if (!b) return;
+    transferLines(b).forEach(x => x.ch.forEach(c => { const d = lastBankDay(y, c.m), days = (d - now) / 864e5, key = trKey(y, x.l.id, c.m);
+      if (days > -3 && days <= 45 && !done[key]) out.push({x, c, d, key, y}); })); });
+  return out.sort((a, b) => a.d - b.d);
+}
 function transfersCard(b){
   const list = transferLines(b); if (!list.length) return '';
   const G = [['in', 'Fra lønkonti til budgetkontoen'], ['lon', 'Fra budgetkontoen til lønkontoen'], ['out', 'Fra budgetkontoen til andre konti'], ['save', 'Fra budgetkontoen til opsparing']];
   const nCh = list.filter(x => x.ch.length).length;
   const amt = x => { const sc = detectSchedule(x.l.amounts), first = x.l.amounts.map(v => +v || 0).find(v => v) || 0; return sc.f === 1 ? `${fmt(first)} kr/md` : `${fmt(first)} kr ${schedLabel(sc)}`; };
   const row = x => `<div class="idea" style="padding:7px 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:170px">${esc(x.l.name)}</span><span class="num" style="font-weight:600;white-space:nowrap">${amt(x)}</span>
-    <span style="flex-basis:100%;display:flex;gap:6px;flex-wrap:wrap;font-size:12.5px">${x.ch.length ? x.ch.map(c => `<span class="flag ${c.to > c.from ? 'up' : 'dn'}">Fra ${MONL[c.m]}: ${fmt(c.from)} → ${fmt(c.to)}</span>`).join('') : `<span class="muted">Uændret${S.years[String(+b.year - 1)] ? ' fra ' + (+b.year - 1) : ''}</span>`}</span></div>`;
+    <span style="flex-basis:100%;display:flex;gap:6px;flex-wrap:wrap;font-size:12.5px">${x.ch.length ? x.ch.map(c => { const dn = (S.hh.trDone || {})[trKey(b.year, x.l.id, c.m)]; return `<span class="flag ${dn ? '' : c.to > c.from ? 'up' : 'dn'}" title="Første gang ${bankDayTxt(lastBankDay(+b.year, c.m))} (sidste bankdag)">${dn ? '✓ ' : ''}Fra ${MONL[c.m]}: ${fmt(c.from)} → ${fmt(c.to)}${dn ? ' · rettet' : ''}</span>`; }).join('') : `<span class="muted">Uændret${S.years[String(+b.year - 1)] ? ' fra ' + (+b.year - 1) : ''}</span>`}</span></div>`;
   return `<div class="card" id="trCard"><h2>Faste overførsler i netbanken <span class="hint">${esc(b.year)}</span></h2>
     ${nCh ? `<div class="banner warn"><b>${nCh} ${nCh > 1 ? 'overførsler' : 'overførsel'} skal rettes i banken</b> i ${esc(b.year)} – se de gule og røde mærker herunder.</div>` : `<p class="muted" style="margin:0 0 6px">Ingen af de faste overførsler ændrer sig i ${esc(b.year)}.</p>`}
     ${G.map(([k, t]) => { const g = list.filter(x => x.dir === k); return g.length ? `<h4 style="margin:10px 0 2px">${t}</h4>${g.map(row).join('')}` : ''; }).join('')}
@@ -2008,6 +2023,7 @@ function reminderItems(b){
   { const sy = surplusYear(), rec = sy && ((S.hh.surplus || {})[sy]); const sb = sy && S.years[sy];
     if (rec && !rec.done) items.unshift(['🏦', `Husk at overføre ${kr(rec.amt)} fra budgetkontoen til ${rec.to} i banken (${MONL[rec.tm]} ${rec.ty}) – tryk Gjort, når det er overført`, 'btn', 'surplusDone|Gjort ✓|' + sy]);
     else if (sb && !rec){ const pl = bufferPlan(sb, calc(sb)); if (pl.move >= 1000) items.unshift(['💰', `Ca. ${kr(pl.move)} af overskuddet for ${sy} kan flyttes fra budgetkontoen til opsparing – bufferen på ${kr(pl.buf)} holder stadig`, 'btn', 'surplusMove|Flyt|' + sy]); } }
+  transferAlerts().forEach(a => items.unshift(['🏦', `Ret fast overførsel i netbanken: ${a.x.l.name} ${fmt(a.c.from)} → ${fmt(a.c.to)} kr – første gang ${bankDayTxt(a.d)} (sidste bankdag i ${MONL[a.c.m]})`, 'btn', `trDone|Rettet ✓|${a.key}`]));
   { const ye = yearEndState(); if (ye && ye.left) items.push(['🗓', `Årsskifte ${ye.y} → ${ye.y + 1}: ${ye.left} punkt${ye.left > 1 ? 'er' : ''} mangler på tjeklisten`, 'href', '#oversigt']); }
   { const sm = chgSummary(), st = chgStreak(); if (sm && sm.diff <= chgP().threshold && st >= 6) items.push(['⚡', `${sm.bestName} har været billigere end ${chgP().provider} ${st} måneder i træk – overvej at skifte ladeaftale`, 'href', '#el']); }
   try { taxReminders().forEach(x => items.push(x)); } catch (e){}
@@ -2575,12 +2591,14 @@ function vInsurance(){
     <details class="fold" style="margin-top:10px"><summary>2 · Jeres oplysninger</summary><div style="padding:10px 0">
       <div class="row2">${hhField('names', 'Navne', 'Majbrit og Henrik …')}${hhField('phone', 'Telefon', '')}</div>
       <div class="row2" style="margin-top:8px">${hhField('address', 'Adresse', 'Vej 1, 1234 By')}${hhField('birth', 'Fødselsår (begge)', 'fx 1980 og 1982')}</div>
-      <div class="row2" style="margin-top:8px">${hhField('kids', 'Børn (navn/alder)', 'fx 2 børn, 9 og 13 år')}${hhField('union', 'Fagforening / medlemskaber', 'fx DSR, Samvirke')}</div>
+      <div class="row2" style="margin-top:8px">${hhField('union', 'Fagforening / medlemskaber', 'fx DSR, Samvirke')}${hhField('current', 'Nuværende selskab', '')}</div>
       <h4 style="margin:14px 0 6px;font-size:13px">Hus og indbo</h4>
       <div class="row3">${hhField('houseType', 'Boligtype', 'Parcelhus')}${hhField('area', 'Boligareal m²', '')}${hhField('built', 'Opførelsesår', '')}${hhField('roof', 'Tagtype', 'tegl/eternit/stråtag')}${hhField('basement', 'Kælder m²', '')}${hhField('contents', 'Indbosum (kr)', '')}</div>
       <h4 style="margin:14px 0 6px;font-size:13px">Biler</h4>
       <div class="row3">${hhField('car1', 'Bil 1 (model/årgang)', 'VW ID.4, 2023')}${hhField('car1km', 'Km pr. år', '15.000')}${hhField('car1cover', 'Dækning', 'Ansvar + kasko')}${hhField('car2', 'Bil 2 (model/årgang)', 'Peugeot 107, 20xx')}${hhField('car2km', 'Km pr. år', '')}${hhField('car2cover', 'Dækning', 'Ansvar + delkasko?')}</div>
-      <div class="row2" style="margin-top:8px">${hhField('claimFree', 'Skadesfri år (bil)', '')}${hhField('current', 'Nuværende selskab', '')}</div>
+      <div class="row2" style="margin-top:8px">${hhField('claimFree', 'Skadesfri år (bil)', '')}</div>
+      <div class="row2" style="margin-top:8px">${hhField('jobs', 'Beskæftigelse (til ulykke)', 'fx Henrik: kontor · Majbrit: sygeplejerske')}<label class="field">Børn <span class="muted" style="font-size:11px">· beregnet</span><input class="inp" value="${esc(kidsText())}" disabled></label></div>
+      ${S.ins.facts ? `<p class="muted" style="font-size:12.5px;margin:6px 0 0">Felter mærket “fra policen” opdateres automatisk, når Claude læser nye policer${S.ins.facts.date ? ' (senest ' + esc(dkDate(S.ins.facts.date)) + ')' : ''}.</p>` : ''}
       <label class="chk" style="margin-top:8px"><input type="checkbox" data-hh="showPrice" ${S.hh.showPrice ? 'checked' : ''}><span>Oplys nuværende pris i forespørgslen (kan give et skarpere tilbud, men afslører jeres niveau)</span></label>
     </div></details>
     <details class="fold" style="margin-top:10px" open><summary>3 · Forespørgsel klar til at sende</summary><div style="padding:10px 0">
@@ -2624,16 +2642,19 @@ function vInsurance(){
 function refreshGen(){ const g = $('#genText'); if (!g) return; const t = quoteText(); g.value = t; const ml = $('#mailLink'); if (ml) ml.href = 'mailto:?subject=' + encodeURIComponent('Anmodning om tilbud på forsikringer') + '&body=' + encodeURIComponent(t); }
 const defSel = l => needsMonthly(l) && !/bank|livsforsikring|gebyr|sundhed|danica/i.test(l.name);
 const isSel = l => S.qsel ? S.qsel.has(l.id) : defSel(l);
-function hhField(k, label, ph){ return `<label class="field">${label}<input class="inp" data-hh="${k}" value="${esc(S.hh[k] || '')}" placeholder="${esc(ph)}"></label>`; }
+function hhField(k, label, ph){ const f = (S.ins.facts || {})[k];
+  if (f) return `<label class="field">${label} <span class="muted" style="font-size:11px">· fra policen</span><input class="inp" value="${esc(f)}" disabled title="Opdateres automatisk, når Claude læser nye policer"></label>`;
+  return `<label class="field">${label}<input class="inp" data-hh="${k}" value="${esc(S.hh[k] || '')}" placeholder="${esc(ph)}"></label>`; }
+function kidsText(){ const y = new Date().getFullYear(); const ks = (S.hh.children || []).map(k => { const p = ymParse(k.born); return p ? `${k.name} (${y - p.y} år)` : k.name; }); return ks.length ? ks.join(', ') : ''; }
 function quoteText(){
   const b = B(); if (!b) return '';
-  const hh = S.hh, L = insLines(b);
+  const F = S.ins.facts || {}, hh = Object.assign({}, S.hh, {kids: kidsText() || S.hh.kids}, Object.fromEntries(Object.entries(F).filter(([k, v]) => v && k !== 'date'))), L = insLines(b);
   const chosen = L.filter(x => isSel(x.l));
   const ln = (k, l) => hh[k] ? `- ${l}: ${hh[k]}\n` : '';
   let t = `Hej\n\nVi vil gerne have et uforpligtende tilbud på følgende forsikringer:\n\n`;
   chosen.forEach(({l}) => { const m = S.ins.lines[l.id] || {}; const pr = hh.showPrice ? ` Nuværende pris: ${fmt(insPrice(l).now)} kr/år.` : '';
     t += m.coverage ? `- ${m.coverage}${pr}\n\n` : `- ${l.name.replace(/^Bil:\s*/i, 'Bilforsikring: ')}${m.deductible ? ` (selvrisiko i dag ${m.deductible})` : ''}${pr}\n`; });
-  t += `\nOm os:\n` + ln('names', 'Navne') + ln('address', 'Adresse') + ln('birth', 'Fødselsår') + ln('kids', 'Børn') + ln('union', 'Medlemskaber');
+  t += `\nOm os:\n` + ln('names', 'Navne') + ln('address', 'Adresse') + ln('birth', 'Fødselsår') + ln('kids', 'Børn') + ln('jobs', 'Beskæftigelse') + ln('union', 'Medlemskaber');
   if (hh.houseType || hh.area || hh.built) t += `\nBolig:\n` + ln('houseType', 'Type') + ln('area', 'Boligareal m²') + ln('built', 'Opførelsesår') + ln('roof', 'Tag') + ln('basement', 'Kælder m²') + ln('contents', 'Indbosum');
   if (hh.car1 || hh.car2) t += `\nBiler:\n` + (hh.car1 ? `- ${hh.car1}${hh.car1km ? ', ' + hh.car1km + ' km/år' : ''}${hh.car1cover ? ', ønsket dækning: ' + hh.car1cover : ''}\n` : '') + (hh.car2 ? `- ${hh.car2}${hh.car2km ? ', ' + hh.car2km + ' km/år' : ''}${hh.car2cover ? ', ønsket dækning: ' + hh.car2cover : ''}\n` : '') + ln('claimFree', 'Skadesfri år');
   if (hh.current) t += `\nVi er i dag forsikret hos ${hh.current}.`;
@@ -3188,6 +3209,7 @@ const ACTS = {
   taxOtherDel(t){ saveTax(td => { const ty = taxYearData(td, t.dataset.y); ty.other = (ty.other || []).filter((_, i) => i !== +t.dataset.i); }); render(); },
   taxCheck(t){ const k = t.dataset.k, on = t.checked; saveTax(td => { const ty = taxYearData(td, t.dataset.y); ty.check = Object.assign({}, ty.check); if (on) ty.check[k] = todayStr(); else delete ty.check[k]; }); render(); },
   aarsSave(t){ const y = t.dataset.y, kd = $('#aaKind').value, a = parseNum($('#aaAmt').value || '0'); saveTax(td => { const ty = taxYearData(td, y); ty.result = kd ? {kind: kd, amount: Math.round(a || 0), date: todayStr()} : null; }); render(); toast('Resultat gemt ✓'); },
+  trDone(t){ const k = t.dataset.y; S.hh = Object.assign({}, S.hh, {trDone: Object.assign({}, S.hh.trDone, {[k]: todayStr()})}); saveHH(); render(); toast('Markeret som rettet i banken ✓'); },
   surplusMove(t){ surplusModal(t.dataset.y || S.year); },
   surplusDone(t){ const y = t.dataset.y || S.year, r = (S.hh.surplus || {})[y]; if (!r) return; S.hh = Object.assign({}, S.hh, {surplus: Object.assign({}, S.hh.surplus, {[y]: Object.assign({}, r, {done: true, doneDate: todayStr()})})}); saveHH(); render(); toast('Overførslen er markeret som gjort ✓'); },
   yeCheck(t){ const y = t.dataset.y, k = t.dataset.k, ye = Object.assign({}, S.hh.yearEnd), cur = Object.assign({}, ye[y]); if (t.checked) cur[k] = todayStr(); else delete cur[k]; ye[y] = cur; S.hh = Object.assign({}, S.hh, {yearEnd: ye}); saveHH(); render(); },

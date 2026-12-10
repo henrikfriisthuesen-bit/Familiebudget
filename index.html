@@ -1968,10 +1968,17 @@ function goalModal(id){
 
 /* ---------- DOKUMENTER ---------- */
 const DOC_TYPES = {pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', csv: 'text/csv', txt: 'text/plain', json: 'application/json', md: 'text/markdown'};
+// Dokumenter, hvor hver voksen har sit eget (skat og PensionsInfo) – så skal der uploades et for hver.
+const BOTH_RE = /^(skat|pension)-\d{4}$/;
+function adults(){ const a = String(S.hh.names || '').split(/\s+og\s+|\s*&\s*|\s*,\s*/).map(x => x.trim().split(/\s+/)[0]).filter(Boolean); return a.length >= 2 ? a.slice(0, 2) : ['Person 1', 'Person 2']; }
+function whoCover(docs){ const A = adults(); let free = docs.filter(d => !d.who || !A.includes(d.who)).length; return A.map(p => docs.some(d => d.who === p) || (free > 0 && free-- > 0)); }
+function whoMissing(docs){ const c = whoCover(docs); return adults().filter((p, i) => !c[i]); }
+const upBtn = (lid, who, primary, txt) => `<label class="btn small${primary ? ' primary' : ''}" style="margin-top:4px">📎 ${esc(txt || (who ? who : 'Vedhæft fil'))}<input type="file" class="sr" data-docup="${esc(lid)}"${who ? ` data-who="${esc(who)}"` : ''} accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.csv,.txt,.json,.md"></label>`;
 function docsHtml(lid){
-  const list = (S.docs.lines || {})[lid] || [];
-  return `<div class="box" id="docbox-${lid}"><h4>Dokumenter</h4>${list.map((d, i) => `<div class="docrow"><span aria-hidden="true">${/pdf/.test(d.type) ? '📄' : /image/.test(d.type) ? '🖼' : '📎'}</span>${S.assets && S.assets.resolve ? `<a href="#" data-act="openDoc" data-l="${lid}" data-i="${i}">${esc(d.name)}</a>` : `<a href="/_blob/${esc(d.id)}" target="_blank" rel="noopener">${esc(d.name)}</a>`}<span class="muted" style="font-size:12px;flex:1">${d.size ? Math.max(1, Math.round(d.size / 1024)) + ' KB · ' : ''}${esc(d.date || '')}${docReadTag(lid, d)}</span>${S.assets ? `<button class="btn ghost small danger" data-act="delDoc" data-l="${lid}" data-i="${i}">Slet</button>` : ''}</div>`).join('') || '<p class="muted" style="margin:0 0 6px;font-size:13px">Ingen dokumenter endnu – fx police, kontrakt eller kvittering.</p>'}
-    ${S.assets ? `<label class="btn small" style="margin-top:4px">📎 Vedhæft fil<input type="file" class="sr" data-docup="${lid}" accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.csv,.txt,.json,.md"></label>` : '<p class="muted" style="font-size:12.5px;margin:0">Dokumenter kan kun vedhæftes af ejeren af appen.</p>'}</div>`;
+  const list = (S.docs.lines || {})[lid] || [], both = BOTH_RE.test(String(lid)), miss = both ? whoMissing(list) : [];
+  return `<div class="box" id="docbox-${lid}"><h4>Dokumenter</h4>${list.map((d, i) => `<div class="docrow"><span aria-hidden="true">${/pdf/.test(d.type) ? '📄' : /image/.test(d.type) ? '🖼' : '📎'}</span>${S.assets && S.assets.resolve ? `<a href="#" data-act="openDoc" data-l="${lid}" data-i="${i}">${esc(d.name)}</a>` : `<a href="/_blob/${esc(d.id)}" target="_blank" rel="noopener">${esc(d.name)}</a>`}<span class="muted" style="font-size:12px;flex:1">${d.who ? esc(d.who) + ' · ' : ''}${d.size ? Math.max(1, Math.round(d.size / 1024)) + ' KB · ' : ''}${esc(d.date || '')}${docReadTag(lid, d)}</span>${S.assets ? `<button class="btn ghost small danger" data-act="delDoc" data-l="${lid}" data-i="${i}">Slet</button>` : ''}</div>`).join('') || '<p class="muted" style="margin:0 0 6px;font-size:13px">Ingen dokumenter endnu – fx police, kontrakt eller kvittering.</p>'}
+    ${both ? `<p style="font-size:12.5px;margin:4px 0 2px">👥 <b>Skal uploades for jer begge</b> – I har hver jeres${!list.length ? ' – én fil for hver' : miss.length ? ` · <span class="badge warn">mangler ${esc(miss.join(' og '))}</span>` : ' · <span class="st-good">✓ begge er uploadet</span>'}</p>` : ''}
+    ${S.assets ? (both ? `<span style="display:flex;gap:6px;flex-wrap:wrap">${adults().map(p => upBtn(lid, p, miss.includes(p))).join('')}</span>` : upBtn(lid)) : '<p class="muted" style="font-size:12.5px;margin:0">Dokumenter kan kun vedhæftes af ejeren af appen.</p>'}</div>`;
 }
 // Dato, hvis Claude har læst dokumentet – opgaverne fører hver deres liste.
 function docRead(lid, d){ const id = d && d.id; if (!id) return null;
@@ -1987,11 +1994,11 @@ function docReadTag(lid, d){
   return String(d.id).startsWith('gh:') ? ' · <span>⏳ venter på Claude – læses ' + readWhen() + '</span>' : ' · <span>kun gemt på denne enhed – slå GitHub-synk til, så Claude kan læse den</span>';
 }
 const refreshDocs = lid => { const el = $('#docbox-' + lid); if (el) el.outerHTML = docsHtml(lid); };
-async function uploadDoc(lid, file){
+async function uploadDoc(lid, file, who){
   if (!S.assets) return; const ext = (file.name.split('.').pop() || '').toLowerCase(), type = DOC_TYPES[ext];
   if (!type){ toast('Filtypen understøttes ikke – brug PDF, billede, CSV eller tekst'); return; }
   toast('Uploader ' + file.name + '…');
-  try { const r = await S.assets.upload(file, {type}); S.docs.lines = S.docs.lines || {}; (S.docs.lines[lid] = S.docs.lines[lid] || []).push({id: r.id, name: file.name, type: r.contentType || type, size: r.sizeBytes || file.size, date: new Date().toISOString().slice(0, 10)}); saveDocs(); refreshDocs(lid); render(); toast('Dokumentet er gemt ✓'); }
+  try { const r = await S.assets.upload(file, {type}); S.docs.lines = S.docs.lines || {}; (S.docs.lines[lid] = S.docs.lines[lid] || []).push({id: r.id, name: file.name, type: r.contentType || type, size: r.sizeBytes || file.size, date: new Date().toISOString().slice(0, 10), ...(who ? {who} : {})}); saveDocs(); refreshDocs(lid); render(); toast('Dokumentet er gemt ✓'); }
   catch (e){ toast(e && e.code === 'too_large' ? 'Filen er for stor (maks. 20 MB)' : e && e.code === 'quota_or_state' ? 'Der er ikke mere plads' : 'Kunne ikke gemme filen'); }
 }
 
@@ -2702,15 +2709,15 @@ const isoD = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '
 const dShort = d => d.getDate() + '. ' + MONL[d.getMonth()].slice(0, 3);
 function papersFor(Y){
   const now = new Date(), docsOf = k => (S.docs.lines || {})[k] || [], since = (k, ds) => docsOf(k).filter(d => String(d.date || '') >= ds), rows = [];
-  const add = o => { o.present = o.docs.length > 0 || !!o.done; o.unread = o.docs.filter(d => String(d.id).startsWith('gh:') && !docRead(o.lid, d)).length; o.read = o.present && !o.unread;
+  const add = o => { o.miss = o.both ? whoMissing(o.docs) : []; o.present = (o.docs.length > 0 && !o.miss.length) || !!o.done; if (o.both && o.miss.length && o.docs.length && o.rem) o.rem += ` – mangler ${o.miss.join(' og ')}`; o.unread = o.docs.filter(d => String(d.id).startsWith('gh:') && !docRead(o.lid, d)).length; o.read = o.present && !o.unread;
     o.due = !o.present && now >= o.from && now <= o.to; o.missed = !o.present && now > o.to; rows.push(o); };
   const ml = (mortgageLines(remBudget())[0] || {}).l;
   if (ml) add({k: 'loan', ic: '🏡', lid: ml.id, name: `Årsoversigt ${Y - 1} fra ${/totalkredit/i.test(ml.name) ? 'Totalkredit' : 'realkreditinstituttet'}`, why: 'renter til skatten, restgæld og realkredit-tjek', rem: `Upload årsoversigten for ${Y - 1} fra ${/totalkredit/i.test(ml.name) ? 'Totalkredit' : 'realkreditinstituttet'} (kommer omkring 10. januar) – Claude læser renter og restgæld til skatten og realkredit-tjekket`, exp: new Date(Y, 0, 10), from: new Date(Y, 0, 10), to: new Date(Y, 3, 30, 23, 59), docs: since(ml.id, Y + '-01-01')});
   add({k: 'prop', ic: '🏘', lid: 'ejendomsskat-' + Y, name: `Ejendomsskattebillet ${Y}`, why: 'Claude tjekker beløbet mod budgettet', rem: `Upload ejendomsskattebilletten for ${Y} (findes på borger.dk/kommunen eller i e-Boks) – Claude tjekker beløbet mod budgettet`, exp: new Date(Y, 0, 5), from: new Date(Y, 0, 15), to: new Date(Y, 3, 30, 23, 59), docs: docsOf('ejendomsskat-' + Y)});
-  add({k: 'pens', ic: '🧓', lid: 'pension-' + Y, name: `Pensionsoversigt ${Y} (PensionsInfo)`, why: 'opsparing og dækninger mod jeres forsikringer', rem: `Hent pensionsoversigten for jer begge på pensionsinfo.dk og upload den – Claude tjekker opsparing og dækninger`, exp: new Date(Y, 2, 1), from: new Date(Y, 2, 15), to: new Date(Y, 5, 30, 23, 59), docs: docsOf('pension-' + Y)});
+  add({k: 'pens', ic: '🧓', lid: 'pension-' + Y, name: `Pensionsoversigt ${Y} (PensionsInfo)`, both: true, why: 'opsparing og dækninger mod jeres forsikringer', rem: `Hent pensionsoversigten på pensionsinfo.dk for jer begge (én hver) og upload dem – Claude tjekker opsparing og dækninger`, exp: new Date(Y, 2, 1), from: new Date(Y, 2, 15), to: new Date(Y, 5, 30, 23, 59), docs: docsOf('pension-' + Y)});
   const ty = taxData().years[Y - 1] || {}, tn = taxData().years[Y + 1] || {};
-  add({k: 'aars', ic: '🏛', lid: 'skat-' + (Y - 1), name: `Årsopgørelse ${Y - 1}`, why: 'renter, fradrag og rest-/overskat', exp: new Date(Y, 2, 16), from: new Date(Y, 2, 20), to: new Date(Y, 4, 31, 23, 59), docs: since('skat-' + (Y - 1), Y + '-03-01'), done: (ty.check || {}).aars, noRem: true});
-  add({k: 'forsk', ic: '🏛', lid: 'skat-' + (Y + 1), name: `Forskudsopgørelse ${Y + 1}`, why: 'tjek renter og fradrag for næste år', exp: new Date(Y, 10, 20), from: new Date(Y, 10, 22), to: new Date(Y, 11, 31, 23, 59), docs: since('skat-' + (Y + 1), Y + '-11-01'), done: (tn.check || {}).gemt, noRem: true});
+  add({k: 'aars', ic: '🏛', lid: 'skat-' + (Y - 1), name: `Årsopgørelse ${Y - 1}`, both: true, why: 'renter, fradrag og rest-/overskat', exp: new Date(Y, 2, 16), from: new Date(Y, 2, 20), to: new Date(Y, 4, 31, 23, 59), docs: since('skat-' + (Y - 1), Y + '-03-01'), done: (ty.check || {}).aars, noRem: true});
+  add({k: 'forsk', ic: '🏛', lid: 'skat-' + (Y + 1), name: `Forskudsopgørelse ${Y + 1}`, both: true, why: 'tjek renter og fradrag for næste år', exp: new Date(Y, 10, 20), from: new Date(Y, 10, 22), to: new Date(Y, 11, 31, 23, 59), docs: since('skat-' + (Y + 1), Y + '-11-01'), done: (tn.check || {}).gemt, noRem: true});
   try { insLines(remBudget()).forEach(({l}) => { const m = (S.ins.lines || {})[l.id]; if (!m || !m.renewal || !sum(l.amounts) || viaOf(l) !== 'selskab') return;
     const rd = new Date(Y, +m.renewal - 1, 1), D = 864e5;
     add({k: 'pol', ic: '📄', lid: l.id, name: l.name, why: `fornyes 1. ${MONL[+m.renewal - 1]}`, rem: `Upload den nye police for ${l.name} (fornyes 1. ${MONL[+m.renewal - 1]}) – Claude tjekker pris og dækning`, low: true, exp: new Date(rd - 30 * D), from: new Date(rd - 30 * D), to: new Date(+rd + 30 * D), docs: docsOf(l.id).filter(d => String(d.date || '') >= isoD(new Date(rd - 75 * D)))}); }); } catch (e){}
@@ -2721,6 +2728,7 @@ function readWhen(){ const n = new Date(); return (n.getHours() * 60 + n.getMinu
 function readReq(){ const r = (S.req || {}).readDocs, last = (S.papers || {}).lastRun; return r && (!last || r > last) ? r : null; }
 function papersDue(){ const Y = new Date().getFullYear(); return papersFor(Y).concat(papersFor(Y + 1).filter(r => r.k === 'pol')).filter(r => r.due); }
 function paperStatus(r){
+  if (r.both && r.docs.length && r.miss.length && !r.done) return `<span class="badge warn">⚠ mangler ${esc(r.miss.join(' og '))}</span>`;
   if (r.present && r.unread) return '<span class="badge">⏳ venter på Claude</span>';
   if (r.present) return `<span class="badge good">✓ ${r.docs.length ? 'læst' : 'tjekket'}</span>`;
   if (r.due) return '<span class="badge warn">⚠ upload</span>';
@@ -2730,8 +2738,8 @@ function paperStatus(r){
 function paperRow(r){
   const pt = r.k === 'prop' ? ((S.papers || {}).propTax || {})[r.lid.slice(-4)] : null;
   const det = pt && (pt.note || pt.total) ? `<div style="font-size:12.5px;margin-top:2px">${pt.total ? '<b>' + kr(+pt.total) + '/år</b> ' : ''}${esc(pt.note || '')}</div>` : r.k === 'pens' && r.read && (S.papers || {}).pension ? '<div style="font-size:12.5px;margin-top:2px">Se Forsikringer → Pension og dækninger</div>' : '';
-  const up = S.assets && !r.present && (r.due || /loan|prop|pens/.test(r.k)) ? `<label class="btn small${r.due ? ' primary' : ''}">📎 Upload<input type="file" class="sr" data-docup="${esc(r.lid)}" accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.txt"></label>` : '';
-  return `<div class="paprow"><span aria-hidden="true">${r.ic}</span><span class="pn"><b>${esc(r.name)}</b><span class="muted" style="font-size:12.5px"> · ${esc(r.why)}${r.docs.length ? ' · ' + r.docs.length + ' fil' + (r.docs.length > 1 ? 'er' : '') : ''}</span>${det}</span><span class="ps">${paperStatus(r)}</span>${up}</div>`;
+  const up = S.assets && !r.present && (r.due || /loan|prop|pens/.test(r.k) || r.both && r.docs.length) ? (r.both ? `<span style="display:flex;gap:6px;flex-wrap:wrap">${r.miss.map(p => upBtn(r.lid, p, r.due, 'Upload ' + p)).join('')}</span>` : upBtn(r.lid, '', r.due, 'Upload')) : '';
+  return `<div class="paprow"><span aria-hidden="true">${r.ic}</span><span class="pn"><b>${esc(r.name)}</b>${r.both ? ' <span class="badge" title="I har hver jeres – upload én for hver">👥 for jer begge</span>' : ''}<span class="muted" style="font-size:12.5px"> · ${esc(r.why)}${r.docs.length ? ' · ' + r.docs.length + ' fil' + (r.docs.length > 1 ? 'er' : '') : ''}</span>${det}</span><span class="ps">${paperStatus(r)}</span>${up}</div>`;
 }
 function papersCard(){
   const Y = new Date().getFullYear(), rows = papersFor(Y), main = rows.filter(r => r.k !== 'pol'), pol = rows.filter(r => r.k === 'pol');
@@ -2879,7 +2887,7 @@ document.addEventListener('change', e => {
   if (t.id === 'fileIn' && t.files[0]){ importExcel(t.files[0]); t.value = ''; }
   if (t.id === 'backupIn' && t.files[0]){ importBackup(t.files[0]); t.value = ''; }
   if (t.id === 'csvIn' && t.files[0]){ importStatement(t.files[0]); t.value = ''; }
-  if (t.dataset && t.dataset.docup && t.files[0]){ uploadDoc(t.dataset.docup, t.files[0]); t.value = ''; }
+  if (t.dataset && t.dataset.docup && t.files[0]){ uploadDoc(t.dataset.docup, t.files[0], t.dataset.who || ''); t.value = ''; }
   if (t.dataset.im !== undefined){ const lid = t.dataset.im; const m = S.ins.lines[lid] || (S.ins.lines[lid] = {}); m[t.dataset.k] = t.value; saveIns(); }
 });
 function md(s){
@@ -3216,7 +3224,7 @@ function taxCard(Y){
     <button class="btn small" data-act="taxOther" data-y="${Y}" style="margin-top:4px">+ Tilføj fradrag</button>
     ${done === items.length ? `<details class="fold" style="margin-top:14px"><summary>Tjekliste – alle ${items.length} punkter klaret ✓</summary>` : '<h4 style="margin:14px 0 2px">Tjekliste</h4>'}
     ${items.map(i => `<div class="idea" style="padding:6px 0;display:flex;gap:10px;align-items:center">${i.auto === false ? '<span style="width:18px;text-align:center">⬜</span>' : i.auto === true ? '<span style="width:18px;text-align:center">✅</span>' : `<input type="checkbox" data-act="taxCheck" data-k="${i.k}" data-y="${Y}" ${i.done ? 'checked' : ''} style="width:18px;height:18px" aria-label="${esc(i.t)}">`}<span style="flex:1;${i.done ? 'color:var(--ink-3);text-decoration:line-through' : ''}">${esc(i.t)}</span></div>`).join('')}${done === items.length ? '</details>' : ''}
-    <div class="muted" style="font-size:12.5px;margin:14px 0 4px">Upload forskudsopgørelsen, lønsedler med ny løn eller lånenes renteoversigter. Claude læser dem den 3. og udfylder renterne – eller skriv “læs mine skattepapirer”.</div>
+    <div class="muted" style="font-size:12.5px;margin:14px 0 4px">Upload forskudsopgørelsen for <b>jer begge</b> (I har hver jeres), lønsedler med ny løn eller lånenes renteoversigter. Claude læser dem samme aften kl. 19.33 og udfylder renterne.</div>
     ${docsHtml('skat-' + Y)}
     <p class="muted" style="font-size:12.5px;margin:8px 0 0">Skatteværdien er et skøn (renter ca. ${Math.round(P.rentVal * 100)} %, øvrige fradrag ca. ${(P.ligVal * 100).toFixed(1).replace('.', ',')} %). Satser og lofter ændres hvert år – <button class="btn small ghost" data-act="taxParams">Ret satser</button></p></div>`;
 }
@@ -3225,7 +3233,7 @@ function aarsBadge(Y){ const n = new Date(); return n.getFullYear() > Y + 1 || (
 function aarsCard(Y){
   const t = taxCalc(Y), r = t.ty.result || {}, ch = t.ty.check || {};
   return `<div class="card" id="aarsCard"><h2>Årsopgørelse ${Y} ${aarsBadge(Y)}</h2>
-    <p class="muted" style="margin:0 0 8px">Kommer på skat.dk i marts. Tjek at renter, kørsel og fradrag passer med tallene herunder, og upload den, så Claude kan sammenligne.</p>
+    <p class="muted" style="margin:0 0 8px">Kommer på skat.dk i marts. Tjek at renter, kørsel og fradrag passer med tallene herunder, og upload <b>jeres begges</b> (I har hver jeres), så Claude kan sammenligne.</p>
     <div class="row2"><label class="field">Resultat<select class="inp" id="aaKind" data-y="${Y}"><option value="">–</option><option value="rest" ${r.kind === 'rest' ? 'selected' : ''}>Restskat</option><option value="over" ${r.kind === 'over' ? 'selected' : ''}>Overskydende skat</option></select></label>
     <label class="field">Beløb (kr)<input class="inp num" id="aaAmt" inputmode="decimal" value="${r.amount ? fmt(r.amount) : ''}"></label></div>
     <button class="btn small" data-act="aarsSave" data-y="${Y}" style="margin-top:6px">Gem resultat</button>
@@ -3284,7 +3292,7 @@ const P_txt = v => fmt(v);
 function taxReminders(){
   const out = [], n = new Date(), m = n.getMonth(), Y = taxYear(), t = taxCalc(Y), items = forskudItems(t), left = items.filter(i => !i.done).length;
   if ((m >= 10 || m === 0) && left) out.push(['🏛', `Forskudsopgørelsen for ${Y} er åben – ${left} punkt${left > 1 ? 'er' : ''} mangler i Skat-tjekket`, 'href', '#ideer']);
-  if (m >= 2 && m <= 4){ const ty = (taxData().years[n.getFullYear() - 1] || {}); if (!(ty.check || {}).aars) out.push(['🏛', `Årsopgørelsen for ${n.getFullYear() - 1} er klar på skat.dk – tjek den og upload den`, 'href', '#ideer']);
+  if (m >= 2 && m <= 4){ const ty = (taxData().years[n.getFullYear() - 1] || {}); if (!(ty.check || {}).aars) out.push(['🏛', `Årsopgørelsen for ${n.getFullYear() - 1} er klar på skat.dk – tjek og upload jeres begges (I har hver jeres)`, 'href', '#ideer']);
     if (ty.otherLater && !(ty.other || []).length) out.push(['🏛', `Husk håndværker- og servicefradrag på årsopgørelsen for ${n.getFullYear() - 1} – I ventede med det til nu`, 'href', '#ideer']);
     if (ty.commuteLater && !Object.values(ty.commute || {}).some(c => +c.km)) out.push(['🏛', `Husk befordringsfradraget på årsopgørelsen for ${n.getFullYear() - 1} – I ventede med det til nu`, 'href', '#ideer']);
     const r = ty.result || {}; if (r.kind === 'rest' && +r.amount > 1000 && !((taxData().years[n.getFullYear()] || {}).check || {}).gemt) out.push(['🏛', `Restskat på ${kr(r.amount)} for ${n.getFullYear() - 1} – ret forskudsopgørelsen for ${n.getFullYear()}`, 'href', '#ideer']); }

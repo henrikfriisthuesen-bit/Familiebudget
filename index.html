@@ -307,6 +307,20 @@ table.g th.rch{color:var(--good-ink)}
 table.g td.rcc{background:color-mix(in srgb,var(--good) 5%,transparent)}
 .cell.dev{box-shadow:inset 3px 0 0 var(--warn)}
 .tl-s{display:none}
+.grcols{display:flex;align-items:flex-end;gap:4px;height:190px;padding:8px 0 0;border-bottom:1px solid var(--ink-3)}
+.grcol{flex:1;min-width:0;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:stretch;border:0;background:transparent;padding:0 1px;cursor:pointer;border-radius:6px 6px 0 0}
+.grcol:hover{background:var(--surface-2)}
+.grcol.on{background:var(--accent-soft)}
+.grcol i{display:block;width:min(26px,80%);margin:0 auto}
+.grcol i.n{background:var(--s1)}.grcol i.o{background:var(--s2)}
+.grcol i:first-of-type{border-radius:4px 4px 0 0}
+.grcol .v{font-size:10.5px;color:var(--ink-2);text-align:center;white-space:nowrap;margin-bottom:3px;font-variant-numeric:tabular-nums}
+.grlab{display:flex;gap:4px}.grlab span{flex:1;min-width:0;text-align:center;font-size:11.5px;color:var(--ink-3);padding-top:4px}
+.grlab span.on{color:var(--ink);font-weight:600}
+.grnav{display:flex;align-items:center;gap:8px;margin-bottom:12px}.grnav h2{margin:0;flex:1}
+.split{display:flex;height:12px;border-radius:99px;overflow:hidden;background:var(--surface-2);margin:6px 0}
+.split i{display:block;height:100%}
+@media (max-width:520px){.grcol .v{display:none}}
 @media (max-width:899px){.tl-l{display:none}.tl-s{display:inline}}
 .hbar{display:grid;grid-template-columns:minmax(90px,150px) 1fr auto;gap:10px;align-items:center;font-size:13px;padding:4px 0}
 .hbar .tr{height:12px;position:relative}
@@ -405,7 +419,7 @@ function recommendedHtml(){
 }
 
 /* ---------- state ---------- */
-const S = { f:{q:'', cat:'', kind:'', m:new Date().getMonth()}, qsel:null, years:{}, year:null, ins:{lines:{}}, hh:{}, quotes:{}, sv:{items:{}}, db:null, dbState:'loading', tab:'oversigt', ai:null, aiBusy:false, dl:null, sample:null, assets:null, docs:{lines:{}}, goals:{items:{}}, rules:{map:{}}, insrev:{}, review:{}, chg:{months:{}}, finds:{items:{}}, loans:{lines:{}}, loaded:{} };
+const S = { f:{q:'', cat:'', kind:'', m:new Date().getMonth()}, qsel:null, years:{}, year:null, ins:{lines:{}}, hh:{}, quotes:{}, sv:{items:{}}, db:null, dbState:'loading', tab:'oversigt', ai:null, aiBusy:false, dl:null, sample:null, assets:null, docs:{lines:{}}, goals:{items:{}}, rules:{map:{}}, insrev:{}, review:{}, chg:{months:{}}, finds:{items:{}}, loans:{lines:{}}, pantry:null, grM:null, loaded:{} };
 const B = () => S.years[S.year];
 
 /* ---------- calc ---------- */
@@ -559,6 +573,7 @@ async function initDb(){
   sub('settings/charging', 'chg', {months:{}});
   sub('settings/pricefinds', 'finds', {items:{}});
   sub('settings/loans', 'loans', {lines:{}});
+  sub('spisekammeret/forbrug', 'pantry', null); // skrives af Spisekammeret – kun til visning, aldrig i beregninger
   db.collection('quotes').onSnapshot(snap => {
     const q = {}; snap.docs.forEach(d => q[d.id] = d.data());
     if (JSON.stringify(q) !== JSON.stringify(S.quotes)){ S.quotes = q; softRender(); }
@@ -578,10 +593,11 @@ const ICONS = {
   besparelser:'<path d="M12 3v18M16.5 7.5c-.8-1.3-2.5-2-4.5-2-2.5 0-4.5 1.3-4.5 3.2 0 4.3 9 2.3 9 6.6 0 1.9-2 3.2-4.5 3.2-2.1 0-3.9-.8-4.7-2.2" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"/>',
   forsikringer:'<path d="M12 3l7.5 3v5.5c0 4.6-3.2 8.3-7.5 9.5-4.3-1.2-7.5-4.9-7.5-9.5V6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 12l2 2 4-4" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',
   afstem:'<path d="M9 5h10M9 12h10M9 19h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/><path d="M3.5 5l1.5 1.5L7.5 4M3.5 12l1.5 1.5 2.5-2.5M3.5 19l1.5 1.5 2.5-2.5" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',
+  dagligvarer:'<path d="M3.5 5h2.2l2.1 10.2a1.5 1.5 0 0 0 1.5 1.2h7.9a1.5 1.5 0 0 0 1.5-1.1L20.5 8H6.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="9.8" cy="20" r="1.3" fill="currentColor"/><circle cx="17" cy="20" r="1.3" fill="currentColor"/>',
   el:'<path d="M13 2.5L5 13.5h6l-1 8 8-11h-6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>',
   ideer:'<path d="M6 3h9l3 3v15H6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 16l6-6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="9.5" cy="10.5" r="1.1" fill="currentColor"/><circle cx="14.5" cy="15.5" r="1.1" fill="currentColor"/>'
 };
-const TABS = [['oversigt','Oversigt','Oversigt'],['budget','Budget','Budget'],['afstem','Afstem','Afstem'],['besparelser','Besparelser','Spar'],['el','El og opladning','El'],['forsikringer','Forsikringer','Forsikring'],['ideer','Skat og idéer','Skat']];
+const TABS = [['oversigt','Oversigt','Oversigt'],['budget','Budget','Budget'],['afstem','Afstem','Afstem'],['besparelser','Besparelser','Spar'],['el','El og opladning','El'],['dagligvarer','Dagligvarer','Mad'],['forsikringer','Forsikringer','Forsikring'],['ideer','Skat og idéer','Skat']];
 function tabCounts(){
   const c = {}, f = (k, fn) => { try { const n = fn(); if (n > 0) c[k] = n; } catch (e){} };
   const b = remBudget(); if (!b) return c;
@@ -619,7 +635,7 @@ function render(){
   const banner = S.dbState === 'none' ? '<div class="banner err">Denne visning kan ikke gemme ændringer. Åbn appen på claude.ai for at gemme.</div>'
     : S.dbState === 'slow' ? '<div class="banner err">Kan ikke nå databasen lige nu – tallene kan være forældede.</div>'
     : S.dbState === 'error' ? '<div class="banner err">Forbindelsen til databasen blev afbrudt. Genindlæs siden.</div>' : '';
-  const views = {oversigt:vOverview, budget:vBudget, afstem:vReconcile, besparelser:vSavings, el:vEl, forsikringer:vInsurance, ideer:vIdeas};
+  const views = {oversigt:vOverview, budget:vBudget, afstem:vReconcile, besparelser:vSavings, el:vEl, dagligvarer:vGroceries, forsikringer:vInsurance, ideer:vIdeas};
   v.innerHTML = banner + views[S.tab]();
   afterRender();
 }
@@ -2602,6 +2618,56 @@ function vEl(){
   const P = chgP();
   return `<h1>El og opladning</h1><p class="sub">${esc(P.provider)} (ladeabonnement) og ${esc(P.elProvider)} (elregning). Tallene hentes hver måned fra jeres mails af en planlagt opgave – eller tilføjes med “+ Tilføj måned”.</p>` + chgCard();
 }
+/* ---------- DAGLIGVARER (fra Spisekammeret – kun til orientering) ----------
+   Læser dokumentet spisekammeret/forbrug. Tallene må ALDRIG indgå i budgetter, årets resultat,
+   afstemning, huskelisten, fanetællere eller andre beregninger – brug kun S.pantry her. */
+function grData(){ const d = S.pantry; const ms = d && d.months && typeof d.months === 'object' ? d.months : null;
+  return ms && Object.keys(ms).some(k => /^\d{4}-\d{2}$/.test(k)) ? {d, ms} : null; }
+function grWindow(ms){ const now = new Date(); let end = ymKey(now.getFullYear(), now.getMonth());
+  const last = Object.keys(ms).filter(k => /^\d{4}-\d{2}$/.test(k)).sort().pop(); if (last > end) end = last;
+  const [y, m] = end.split('-').map(Number), out = [];
+  for (let i = 11; i >= 0; i--){ const t = new Date(y, m - 1 - i, 1); out.push(ymKey(t.getFullYear(), t.getMonth())); }
+  return out; }
+const grN = v => { const n = +v; return isFinite(n) ? n : 0; };
+function grBars(obj, total, col){
+  const xs = Object.entries(obj || {}).map(([n, v]) => [n, grN(v)]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]);
+  if (!xs.length) return '<p class="muted" style="margin:0">Ingen tal.</p>';
+  const max = xs[0][1], tot = total || sum(xs.map(x => x[1]));
+  return xs.map(([n, v]) => `<div class="hbar" data-tip="${esc(n)}: ${kr(v)}${tot ? ' (' + Math.round(v / tot * 100) + ' %)' : ''}"><span class="lb">${esc(n)}</span><span class="tr"><i style="width:${(v / max * 100).toFixed(1)}%${col ? ';background:' + col : ''}"></i></span><span class="vl">${fmt(v)}${tot ? ` <span class="muted">${Math.round(v / tot * 100)}%</span>` : ''}</span></div>`).join(''); }
+function grLink(d){ const u = String((d && d.link) || ''); return /^https:\/\/[^\s"'<>]+$/.test(u) ? `<a class="btn small" href="${esc(u)}" target="_blank" rel="noopener noreferrer">Åbn Spisekammeret ↗</a>` : ''; }
+function vGroceries(){
+  const g = grData();
+  const head = `<div class="inline" style="justify-content:space-between;align-items:flex-start;gap:10px"><div><h1>Dagligvarer</h1><p class="sub" style="margin-bottom:0">Forbrug fra Spisekammeret · <b>kun til orientering</b> – tallene indgår ikke i budget, årets resultat, afstemning eller huskeliste.</p></div>${grLink(S.pantry)}</div>`;
+  if (!g) return head + `<div class="card empty" style="margin-top:16px"><div class="big">🛒</div><p>Tallene kommer fra Spisekammeret, når der er scannet boner.</p><p class="muted" style="font-size:13px;margin:0">En planlagt opgave overfører forbruget hver uge.</p></div>`;
+  const {d, ms} = g, W = grWindow(ms), M = k => ms[k] || null;
+  const rows = W.map(k => { const x = M(k) || {}; const tot = grN(x.total), occ = Math.max(0, grN(x.occasions)), nor = x.normal != null ? Math.max(0, grN(x.normal)) : Math.max(0, tot - occ); return {k, x, has: !!M(k), tot, nor, occ}; });
+  const withData = rows.filter(r => r.has);
+  if (!S.grM || !ms[S.grM]) S.grM = (withData[withData.length - 1] || {}).k || W[11];
+  const sel = S.grM, sx = M(sel) || {};
+  const max = niceMax(Math.max(1, ...rows.map(r => r.nor + r.occ)));
+  const sumNor = sum(withData.map(r => r.nor)), sumOcc = sum(withData.map(r => r.occ)), nMon = withData.length;
+  const waste12 = sum(withData.map(r => grN(r.x.wastedKr))), saved12 = sum(withData.map(r => grN(r.x.savedKr)));
+  const occ12 = {}, occMon = {};
+  withData.forEach(r => Object.entries(r.x.byOccasion || {}).forEach(([n, v]) => { v = grN(v); if (v <= 0) return; occ12[n] = (occ12[n] || 0) + v; (occMon[n] = occMon[n] || []).push(ymNice(r.k)); }));
+  const occList = Object.entries(occ12).sort((a, b) => b[1] - a[1]), occMax = occList.length ? occList[0][1] : 1;
+  const chart = `<div class="grcols" role="group" aria-label="Forbrug pr. måned – vælg en måned">${rows.map(r => { const h = v => (v / max * 100).toFixed(1) + '%';
+      return `<button class="grcol ${r.k === sel ? 'on' : ''}" data-act="grMonth" data-k="${r.k}" ${r.has ? '' : 'disabled style="cursor:default"'} aria-label="${ymLabel(r.k)}: ${kr(r.tot)}" data-tip="<b>${ymLabel(r.k)}</b>${r.has ? `<br>Almindeligt: ${kr(r.nor)}<br>Højtider og fester: ${kr(r.occ)}<br>I alt: ${kr(r.tot)} · ${grN(r.x.n)} køb` : '<br>Ingen boner'}">${r.has ? `<span class="v">${(r.tot / 1000).toFixed(1).replace('.', ',')}K</span>` : ''}${r.occ > 0 ? `<i class="o" style="height:${h(r.occ)}"></i>` : ''}${r.nor > 0 ? `<i class="n" style="height:${h(r.nor)}"></i>` : ''}</button>`; }).join('')}</div>
+    <div class="grlab">${rows.map(r => { const m = +r.k.slice(5) - 1; return `<span class="${r.k === sel ? 'on' : ''}"><span class="hide-m">${MON[m]}</span><span class="tl-s">${MON[m][0]}</span></span>`; }).join('')}</div>`;
+  const idx = W.indexOf(sel), prev = withData.filter(r => r.k < sel).pop(), next = withData.find(r => r.k > sel);
+  const sTot = grN(sx.total), food = grN(sx.food), non = grN(sx.nonfood), fn = food + non, diff = grN(sx.diff);
+  const sOcc = Object.entries(sx.byOccasion || {}).filter(([, v]) => grN(v) > 0);
+  return head + `
+  <div class="tiles t4" style="margin-top:16px">${tile('Almindeligt pr. måned', kr(nMon ? sumNor / nMon : 0), 'snit af ' + nMon + ' ' + (nMon === 1 ? 'måned' : 'måneder') + ' med boner')}${tile('Højtider og fester', kr(sumOcc), 'seneste 12 måneder')}${tile('I alt 12 måneder', kr(sumNor + sumOcc), (sumNor + sumOcc) ? Math.round(sumOcc / (sumNor + sumOcc) * 100) + ' % til anledninger' : '')}${tile('Madspild', kr(waste12), saved12 ? 'reddet for ' + kr(saved12) : 'seneste 12 måneder')}</div>
+  <div class="card"><h2>Forbrug pr. måned</h2><div class="legend"><span><i style="background:var(--s1)"></i>Almindeligt forbrug</span><span><i style="background:var(--s2)"></i>Højtider og fester</span></div>${chart}<p class="muted" style="font-size:12.5px;margin:8px 0 0">Tryk på en måned for at se fordelingen.</p></div>
+  <div class="card"><h2>Anledninger</h2>${occList.length ? occList.map(([n, v]) => `<div class="hbar" data-tip="${esc(n)}: ${kr(v)} · ${esc(occMon[n].join(', '))}"><span class="lb">${esc(n)}</span><span class="tr"><i style="width:${(v / occMax * 100).toFixed(1)}%;background:var(--s2)"></i></span><span class="vl">${fmt(v)}</span></div>`).join('') + `<p class="muted" style="font-size:12.5px;margin:8px 0 0">Seneste 12 måneder. Køb markeret med en anledning i Spisekammeret.</p>` : '<p class="muted" style="margin:0">Ingen køb til højtider eller fester de seneste 12 måneder.</p>'}</div>
+  <div class="card"><div class="grnav"><button class="btn ghost small" data-act="grMonth" data-k="${prev ? prev.k : ''}" ${prev ? '' : 'disabled'} aria-label="Forrige måned">‹</button><h2 style="text-align:center">${ymLabel(sel).replace(/^./, c => c.toUpperCase())}</h2><button class="btn ghost small" data-act="grMonth" data-k="${next ? next.k : ''}" ${next ? '' : 'disabled'} aria-label="Næste måned">›</button></div>
+    <div class="tiles t4">${tile('I alt', kr(sTot), grN(sx.n) + ' køb')}${tile('Almindeligt', kr(sx.normal != null ? grN(sx.normal) : sTot - grN(sx.occasions)), sOcc.length ? 'højtider/fester ' + kr(grN(sx.occasions)) : 'ingen anledninger')}${tile('Smidt ud', kr(grN(sx.wastedKr)), 'reddet for ' + kr(grN(sx.savedKr)))}${tile('Rabat og pant', kr(diff), diff < 0 ? 'trukket fra bonerne' : diff > 0 ? 'ud over varelinjerne' : 'ingen')}</div>
+    ${fn > 0 ? `<div style="margin-bottom:14px"><div class="inline" style="justify-content:space-between;font-size:13px"><span><i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--s1);margin-right:6px"></i>Mad og drikke ${kr(food)} (${Math.round(food / fn * 100)} %)</span><span><i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--s2);margin-right:6px"></i>Andet ${kr(non)} (${Math.round(non / fn * 100)} %)</span></div><div class="split" role="img" aria-label="Mad ${Math.round(food / fn * 100)} %, andet ${Math.round(non / fn * 100)} %"><i style="width:${(food / fn * 100).toFixed(1)}%;background:var(--s1)"></i><i style="width:${(non / fn * 100).toFixed(1)}%;background:var(--s2)"></i></div><p class="muted" style="font-size:12px;margin:0">Andet = husholdning, personlig pleje m.m.</p></div>` : ''}
+    ${sOcc.length ? `<h3 style="font-size:14px;margin:4px 0 6px">Anledninger i måneden</h3>${grBars(sx.byOccasion, sTot, 'var(--s2)')}` : ''}
+    <div class="grid2" style="margin-top:12px"><div><h3 style="font-size:14px;margin:0 0 6px">Kategorier</h3>${grBars(sx.byCat)}</div><div><h3 style="font-size:14px;margin:0 0 6px">Butikker</h3>${grBars(sx.byStore)}</div></div>
+  </div>
+  <p class="muted" style="font-size:12.5px">Kun til orientering. Tallene overføres ugentligt fra Spisekammeret; “Højtider og fester” er køb, der er markeret med en anledning.${d.updatedAt && !isNaN(new Date(d.updatedAt)) ? ' · Opdateret ' + new Date(d.updatedAt).toLocaleDateString('da-DK', {day: 'numeric', month: 'long', year: 'numeric'}) : ''}</p>`;
+}
 /* ---------- REALKREDIT-TJEK ---------- */
 const LOAN_KINDS = ['Fast rente', 'Variabel rente (F1–F5)', 'Kort rente (F-kort, Cibor/Cita)', 'Rentetilpasning med loft'];
 function mortgageLines(b){ return b ? allLines(b, (l, c) => /realkredit|totalkredit|nykredit|bolig\s?lån/i.test(l.name) && !l.oneOff && sum(l.amounts) > 0) : []; }
@@ -3414,6 +3480,7 @@ const ACTS = {
     bulkModal(t.dataset.c, t.dataset.l, {months, op: 'set', value: +l.amounts[m] || 0, from: m}); },
   newPost(t){ const m = t.dataset.m != null ? +t.dataset.m : null; newPostModal({months: m != null ? [m] : [], cat: t.dataset.c, unbudgeted: m != null}); },
   totMode(t){ S.totMode = t.dataset.k; render(); },
+  grMonth(t){ if (t.dataset.k){ S.grM = t.dataset.k; render(); } },
   totToggle(t){ const id = t.dataset.c; totOpen.has(id) ? totOpen.delete(id) : totOpen.add(id); const el = $('#totCard'); if (el){ const sc = el.querySelector('.tscroll')?.scrollLeft || 0; el.outerHTML = totalCard(B(), calc(B())); const n = $('#totCard .tscroll'); if (n) n.scrollLeft = sc; } },
   totAll(){ if (totOpen.size) totOpen.clear(); else B().categories.forEach(c => totOpen.add(c.id)); const el = $('#totCard'); if (el) el.outerHTML = totalCard(B(), calc(B())); },
   restore(){ $('#backupIn').click(); },

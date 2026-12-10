@@ -16,7 +16,7 @@ Budgettallene ligger aldrig i det offentlige repo.
 Som med surdejsappen:
 
 1. Opret repoet: https://github.com/new?name=familiebudget&visibility=public (sæt flueben i *Add a README file*) → **Create repository**.
-2. Upload: https://github.com/henrikfriisthuesen-bit/familiebudget/upload/main → træk alle 10 filer fra mappen `familiebudget` ind → **Commit changes**.
+2. Upload: https://github.com/henrikfriisthuesen-bit/familiebudget/upload/main → træk alle filer fra mappen `familiebudget` ind → **Commit changes**.
 3. Slå Pages til: https://github.com/henrikfriisthuesen-bit/familiebudget/settings/pages → *Deploy from a branch* → *main* / *(root)* → **Save**.
 4. Efter 1–2 minutter ligger appen på https://henrikfriisthuesen-bit.github.io/familiebudget/
 
@@ -34,7 +34,7 @@ Som med surdejsappen:
 
 ## 4 · Forbind appen
 
-Åbn appen, tryk **☁︎ Synk** øverst, og udfyld brugernavnet `henrikfriisthuesen-bit`, `familiebudget-data`, `main`, `budget-data.json` og nøglen. Tryk **Gem og synk**. Gør det samme på hver enhed (PC, din mobil, Majbrits mobil).
+Åbn appen, tryk **☁︎ Synk** øverst, og udfyld brugernavnet `henrikfriisthuesen-bit`, `familiebudget-data`, `main`, `budget-data.json` og nøglen. Tryk **Gem og synk**. Gør det samme på hver enhed (PC, din mobil, partnerens mobil).
 
 Ændringer gemmes med det samme på enheden og sendes til GitHub efter få sekunder. Andre enheder henter dem, når appen åbnes, og ellers hvert minut. Er I offline, sendes ændringerne, når der er net igen.
 

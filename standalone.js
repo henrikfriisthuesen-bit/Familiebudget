@@ -220,7 +220,7 @@
         <li>Gå til GitHub → Settings → Developer settings → Personal access tokens → <b>Fine-grained tokens</b> → Generate new token.</li>
         <li>Repository access: <b>Only select repositories</b> → vælg data-repoet.</li>
         <li>Permissions → Repository → <b>Contents: Read and write</b>. Vælg en udløbsdato (fx 1 år).</li>
-        <li>Kopiér nøglen og indsæt den her. Gør det samme på mobil, PC og Majbrits telefon.</li></ol>
+        <li>Kopiér nøglen og indsæt den her. Gør det samme på mobil, PC og din partners telefon.</li></ol>
         <p class="muted" style="font-size:12.5px">Nøglen gemmes kun i denne browser og sendes kun til GitHub.</p></details>
       <p class="muted" style="font-size:12.5px;margin:8px 0 0">Tip: Når du trykker “Gem og synk”, tilbyder browseren at gemme brugernavn og nøgle som en adgangskode. Så udfyldes de automatisk næste gang.</p>
       ${Sync.cfg ? '<div class="box" style="margin-top:10px"><h4 style="margin:0 0 4px">Versionshistorik</h4><p class="muted" style="margin:0 0 8px;font-size:13px">Hver gang budgettet gemmes, bliver den tidligere version liggende på GitHub. Her kan du se, hvad der er ændret, og hente en tidligere version tilbage.</p><button type="button" class="btn small" id="sgHist">Vis tidligere versioner</button></div>' : ''}
@@ -282,7 +282,7 @@
   document.addEventListener('click', e => { if (e.target.closest('[data-act="syncSetup"]')){ e.preventDefault(); openSetup(); } });
 
   /* ---------- ny version ---------- */
-  const APP_VERSION = 'familiebudget-v52';
+  const APP_VERSION = 'familiebudget-v53';
   let verShown = false, verChecked = 0;
   async function checkVersion(){
     if (verShown || !navigator.onLine || Date.now() - verChecked < 5 * 60e3) return; verChecked = Date.now();
@@ -296,7 +296,7 @@
     const [up, later] = d.querySelectorAll('button');
     later.onclick = () => d.remove();
     up.onclick = async () => { up.textContent = 'Henter…'; up.disabled = true;
-      try { await Promise.all(['./', 'index.html', 'standalone.js', 'sw.js', 'manifest.webmanifest'].map(f => fetch(f, { cache: 'reload' }).catch(() => {})));
+      try { await Promise.all(['./', 'index.html', 'standalone.js', 'app.js', 'sw.js', 'manifest.webmanifest'].map(f => fetch(f, { cache: 'reload' }).catch(() => {})));
         const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration(); if (reg) await reg.update().catch(() => {});
         if (window.caches) for (const k of await caches.keys()) if (k.startsWith('familiebudget-v')) await caches.delete(k);
       } catch (e) {}

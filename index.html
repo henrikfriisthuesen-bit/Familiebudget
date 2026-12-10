@@ -77,6 +77,8 @@ select.year{appearance:none;-webkit-appearance:none;border:1px solid var(--line)
 nav.tabs{display:flex;gap:2px}
 nav.tabs button{border:0;background:transparent;cursor:pointer;display:flex;align-items:center;gap:10px;color:var(--ink-2);font-weight:500}
 nav.tabs button svg{width:20px;height:20px;flex:none}
+.tico{position:relative;display:inline-flex;flex:none}
+.tbn{position:absolute;top:-6px;right:-9px;min-width:16px;height:16px;padding:0 4px;border-radius:99px;background:var(--warn);color:#1a1a19;font-size:10px;line-height:16px;font-weight:700;text-align:center;box-shadow:0 0 0 2px var(--surface)}
 nav.tabs button[aria-current="page"]{color:var(--accent-ink)}
 main{flex:1;min-width:0;padding:18px 18px 40px;max-width:1280px;margin:0 auto;width:100%}
 @media (min-width:900px){
@@ -115,6 +117,7 @@ h3{font-size:15px;margin:0}
 .tile .v{font-size:21px;font-weight:650;letter-spacing:-.01em;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tile .d{font-size:12px;color:var(--ink-3);margin-top:2px}
 .st-good{color:var(--good-ink)} .st-crit{color:var(--crit-ink)}
+.stb{margin-left:6px;vertical-align:2px;font-weight:600}
 .badge{display:inline-flex;align-items:center;gap:4px;font-size:12px;padding:2px 8px;border-radius:99px;background:var(--surface-2);color:var(--ink-2);white-space:nowrap}
 .badge.crit{background:color-mix(in srgb,var(--crit) 14%,transparent);color:var(--crit-ink)}
 .badge.good{background:color-mix(in srgb,var(--good) 14%,transparent);color:var(--good-ink)}
@@ -577,8 +580,20 @@ const ICONS = {
   ideer:'<path d="M6 3h9l3 3v15H6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 16l6-6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="9.5" cy="10.5" r="1.1" fill="currentColor"/><circle cx="14.5" cy="15.5" r="1.1" fill="currentColor"/>'
 };
 const TABS = [['oversigt','Oversigt','Oversigt'],['budget','Budget','Budget'],['afstem','Afstem','Afstem'],['besparelser','Besparelser','Spar'],['el','El og opladning','El'],['forsikringer','Forsikringer','Forsikring'],['ideer','Skat og idéer','Skat']];
+function tabCounts(){
+  const c = {}, f = (k, fn) => { try { const n = fn(); if (n > 0) c[k] = n; } catch (e){} };
+  const b = remBudget(); if (!b) return c;
+  f('oversigt', () => reminderItems(b).filter(x => !REM_LOW.includes(x[0])).length);
+  f('afstem', () => { const now = new Date(); if (+b.year !== now.getFullYear()) return 0; let n = 0; for (let m = 0; m < now.getMonth(); m++) if (!isRec(b, m)) n++; return n; });
+  f('budget', () => openFinds().length);
+  f('el', () => chgMissing() ? 1 : 0);
+  f('forsikringer', () => { const L = insLines(b), rs = reviewState(); let n = L.filter(({l}) => monthlyIssue(l)).length + (rs && rs.isDue ? 1 : 0); try { n += coverRows(b).filter(x => x.dbl).length; } catch (e){} return n; });
+  f('ideer', () => taxReminders().length);
+  return c;
+}
 function renderShell(){
-  $('#tabs').innerHTML = TABS.map(([id, n, sh]) => `<button data-tab="${id}" ${S.tab === id ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24">${ICONS[id]}</svg><span class="tl-l">${n}</span><span class="tl-s">${sh}</span></button>`).join('');
+  const tc = S.years && Object.keys(S.years).length ? tabCounts() : {};
+  $('#tabs').innerHTML = TABS.map(([id, n, sh]) => `<button data-tab="${id}" ${S.tab === id ? 'aria-current="page"' : ''} ${tc[id] ? `aria-label="${n} – ${tc[id]} at gøre"` : ''}><span class="tico"><svg viewBox="0 0 24 24">${ICONS[id]}</svg>${tc[id] ? `<b class="tbn">${tc[id]}</b>` : ''}</span><span class="tl-l">${n}</span><span class="tl-s">${sh}</span></button>`).join('');
   const ys = Object.keys(S.years).sort();
   $('#yearSel').innerHTML = ys.map(y => `<option value="${y}" ${y === S.year ? 'selected' : ''}>${y}${S.years[y] && S.years[y].draft ? ' (udkast)' : ''}</option>`).join('') || '<option>–</option>';
   $('#hh').textContent = B()?.title || '';
@@ -606,15 +621,18 @@ function render(){
   afterRender();
 }
 function collapsedSet(){ try { return new Set(JSON.parse(store.get('budget.collapsed') || '[]')); } catch (e){ return new Set(); } }
+function openedSet(){ try { return new Set(JSON.parse(store.get('budget.opened') || '[]')); } catch (e){ return new Set(); } }
 function addCardToggles(){
-  const set = collapsedSet();
+  const set = collapsedSet(), opened = openedSet();
   $$('#view .card').forEach(c => { const h = c.querySelector(':scope > h2'); if (!h || c.querySelector(':scope > .ctog')) return;
     const key = (h.childNodes[0] && h.childNodes[0].textContent || h.textContent).trim().split(/\s+/).slice(0, 3).join(' ');
     if (/^Huskeliste|^Saldo|^Indtægter og/.test(key)) return;
     const b = document.createElement('button'); b.className = 'ctog'; b.type = 'button'; b.dataset.cardkey = key;
     const upd = () => { const on = c.classList.contains('collapsed'); b.textContent = on ? '▸ Vis' : '▾'; b.title = on ? 'Vis kortet' : 'Fold kortet sammen'; b.setAttribute('aria-expanded', String(!on)); };
-    if (set.has(key)) c.classList.add('collapsed'); upd();
-    b.addEventListener('click', ev => { ev.stopPropagation(); c.classList.toggle('collapsed'); const s2 = collapsedSet(); c.classList.contains('collapsed') ? s2.add(key) : s2.delete(key); store.set('budget.collapsed', JSON.stringify([...s2])); upd(); if (!c.classList.contains('collapsed')) drawCharts(); });
+    if (set.has(key) || (c.dataset.done === '1' && !opened.has(key))) c.classList.add('collapsed'); upd();
+    b.addEventListener('click', ev => { ev.stopPropagation(); c.classList.toggle('collapsed'); const on = c.classList.contains('collapsed'), s2 = collapsedSet(), o2 = openedSet();
+      if (on){ s2.add(key); o2.delete(key); } else { s2.delete(key); if (c.dataset.done === '1') o2.add(key); }
+      store.set('budget.collapsed', JSON.stringify([...s2])); store.set('budget.opened', JSON.stringify([...o2])); upd(); if (!on) drawCharts(); });
     h.prepend(b); });
 }
 function afterRender(){
@@ -771,6 +789,7 @@ function transferAlerts(){
       if (days > -3 && days <= 45 && !done[key]) out.push({x, c, d, key, y}); })); });
   return out.sort((a, b) => a.d - b.d);
 }
+const stBadge = (n, todo, doneTxt) => n == null ? '' : n > 0 ? `<span class="badge warn stb">⚠ ${n} ${todo}</span>` : `<span class="badge good stb">✓ ${doneTxt}</span>`;
 function trState(y, lid, c){ const k = trKey(y, lid, c.m), dn = (S.hh.trDone || {})[k], d = lastBankDay(+y, c.m), t0 = new Date(); t0.setHours(0, 0, 0, 0);
   return {k, d, dn, past: !dn && d < t0, open: !dn && d >= t0}; }
 function transfersCard(b){
@@ -782,7 +801,7 @@ function transfersCard(b){
   const chg = (x, c) => { const st = trState(b.year, x.l.id, c), ok = st.dn || st.past;
     return `<span class="trc"><span class="flag ${ok ? '' : c.to > c.from ? 'up' : 'dn'}" title="Første gang ${bankDayTxt(st.d)} (sidste bankdag)">${ok ? '✓ ' : ''}Fra ${MONL[c.m]}: ${fmt(c.from)} → ${fmt(c.to)}${st.dn ? ' · rettet ' + esc(dkDate(st.dn)) : st.past ? ' · gennemført' : ''}</span>${st.dn ? `<button class="btn small ghost" data-act="trUndo" data-y="${esc(st.k)}" title="Markér som ikke rettet">Fortryd</button>` : st.open ? `<button class="btn small primary" data-act="trDone" data-y="${esc(st.k)}" title="Markér som rettet i netbanken">Rettet ✓</button>` : ''}</span>`; };
   const row = x => `<div class="trrow"><span class="trn">${esc(x.l.name)}</span><span class="num tra">${amt(x)}</span>${x.ch.length ? `<span class="trcs">${x.ch.map(c => chg(x, c)).join('')}</span>` : ''}</div>`;
-  return `<div class="card" id="trCard"><h2>Faste overførsler i netbanken <span class="hint">${esc(b.year)} · sidste bankdag i måneden</span></h2>
+  return `<div class="card" id="trCard" data-done="${nCh ? 0 : 1}"><h2>Faste overførsler i netbanken ${nCh ? stBadge(nCh, 'skal rettes') : stBadge(0, '', nAll ? 'Alt rettet' : 'Ingen ændringer')}<span class="hint">${esc(b.year)} · sidste bankdag i måneden</span></h2>
     ${nCh ? `<div class="banner warn"><b>${nCh} ${nCh > 1 ? 'overførsler' : 'overførsel'} skal rettes i banken</b> – tryk “Rettet ✓”, når det er gjort i netbanken.</div>` : nAll ? `<p class="st-good" style="margin:0 0 6px">✓ Alle ændringer i ${esc(b.year)} er rettet i netbanken.</p>` : `<p class="muted" style="margin:0 0 6px">Ingen af de faste overførsler ændrer sig i ${esc(b.year)}.</p>`}
     <div class="trgrid">${G.map(([k, t]) => { const g = list.filter(x => x.dir === k); return g.length ? `<div><h4 style="margin:10px 0 2px">${t}</h4>${g.map(row).join('')}</div>` : ''; }).join('')}</div>
     <p class="muted" style="font-size:12.5px;margin:8px 0 0">Poster uden mærke er uændrede. Poster der trækkes fra lønkontoen, markeres i postens indstillinger (“Trækkes fra lønkontoen”).</p></div>`;
@@ -807,7 +826,7 @@ function yearEndState(){
 function yearEndCard(){
   const st = yearEndState(); if (!st || (S.year !== String(st.y) && S.year !== String(st.y + 1))) return '';
   const done = st.items.length - st.left;
-  return `<div class="card" id="yeCard"><h2>Årsskifte ${st.y} → ${st.y + 1} <span class="hint">${done}/${st.items.length} klaret</span></h2>
+  return `<div class="card" id="yeCard" data-done="${st.left ? 0 : 1}"><h2>Årsskifte ${st.y} → ${st.y + 1} ${stBadge(st.left, 'mangler', 'Alt klaret')}</h2>
     ${st.items.map(i => `<div class="idea" style="padding:7px 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap">${i.man ? `<input type="checkbox" data-act="yeCheck" data-y="${st.y}" data-k="${i.k}" ${i.done ? 'checked' : ''} aria-label="${esc(i.t)}" style="width:18px;height:18px">` : `<span aria-hidden="true" style="width:18px;text-align:center">${i.done ? '✅' : '⬜'}</span>`}<span style="flex:1;min-width:200px;${i.done ? 'color:var(--ink-3);text-decoration:line-through' : ''}">${esc(i.t)}</span>${i.done ? '' : i.act}</div>`).join('')}
     <p class="muted" style="font-size:12.5px;margin:6px 0 0">Punkter med ✅ krydses af automatisk. Sæt selv flueben ved dem, I har gjort i banken.</p></div>`;
 }
@@ -1199,7 +1218,7 @@ function childCard(b){
     return `<div class="idea" style="padding:8px 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span aria-hidden="true">💶</span><span style="flex:1;min-width:220px"><b>${esc(k.name)}</b>: ${fmt(sc.amt)} kr ${schedLabel(sc)} i ${S.year}. ${kn ? `<span class="st-good">✓ ${ny}: ${esc(knownLabel(kn).replace('Kendt ændring: ', ''))}</span>` : `Nyt beløb for ${ny} er ikke noteret.`}</span><button class="btn small${kn ? ' ghost' : ''}" data-act="childKnown" data-c="${hit.c.id}" data-l="${hit.l.id}" data-ev="sats" data-m="1">${kn ? 'Ret' : 'Notér ' + ny + '-beløb'}</button></div>`; }).join('');
   const efter = sv ? kids.map(k => { const p = ymParse(k.born); if (p.y + 16 < +S.year) return ''; const g = (S.goals.items || {})[sv.l.id];
     return `<div class="idea" style="padding:8px 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span aria-hidden="true">🎒</span><span style="flex:1;min-width:220px"><b>${esc(k.name)}</b> og efterskole: 9. klasse starter typisk i august ${p.y + 15}, 10. klasse i august ${p.y + 16}.${g && g.deadline ? ` Målet for ${esc(sv.l.name.replace(/^overført til\s*/i, ''))} er sat til ${ymLabel(g.deadline)}.` : ''}</span><button class="btn small ghost" data-act="goalEdit" data-l="${sv.l.id}">${g ? 'Ret mål' : 'Sæt mål'}</button></div>`; }).join('') : '';
-  return `<div class="card"><h2 style="display:flex;align-items:center;gap:8px"><span style="flex:1">Børn og ydelser</span><button class="btn small ghost" data-act="children">Ret børn</button></h2>${evH || `<p class="muted" style="margin:0">Ingen ændringer i ydelserne i ${S.year}–${+S.year + 2}.</p>`}${satsH}${efter}
+  return `<div class="card"><h2 style="display:flex;align-items:center;gap:8px"><span style="flex:1">Børn og ydelser ${(new Date().getFullYear() === +S.year && new Date().getMonth() >= 9) ? stBadge(kids.filter(k => { const h = childLineFor(b, k.name); return h && detectSchedule(h.l.amounts).n && !knownChange(h.l, ny); }).length, 'nye satser mangler', (+S.year + 1) + ' opdateret') : ''}</span><button class="btn small ghost" data-act="children">Ret børn</button></h2>${evH || `<p class="muted" style="margin:0">Ingen ændringer i ydelserne i ${S.year}–${+S.year + 2}.</p>`}${satsH}${efter}
     <p class="muted" style="font-size:12.5px;margin:6px 0 0">Satserne reguleres hvert år – tjek de nye beløb på borger.dk.</p></div>`;
 }
 function childrenModal(){
@@ -1896,17 +1915,18 @@ function coverSources(b){
   for (const x of cd.extra) out.push({id: 'x:' + x.id, name: x.name, auto: x.risks || [], extra: true});
   return out.map(s2 => Object.assign(s2, {risks: RISKS.map(r => r.k).filter(k => { const o = cd.ovr[s2.id + '|' + k]; return o != null ? o : s2.auto.includes(k); })}));
 }
+function coverRows(b){ const src = coverSources(b); if (!src.length) return [];
+  return RISKS.map(r => { const hit = src.filter(s2 => s2.risks.includes(r.k)); const nonCar = hit.filter(s2 => !s2.car);
+    const dbl0 = !r.ok && (r.per ? hit.some(s2 => s2.car) && nonCar.length >= 1 : hit.length >= 2), okd = dbl0 && (coverData().ok || {})[r.k]; return {r, hit, dbl: dbl0 && !okd, okd}; }); }
 function coverCard(b){
-  const src = coverSources(b); if (!src.length) return '';
-  const rows = RISKS.map(r => { const hit = src.filter(s2 => s2.risks.includes(r.k)); const nonCar = hit.filter(s2 => !s2.car);
-    const dbl0 = !r.ok && (r.per ? hit.some(s2 => s2.car) && nonCar.length >= 1 : hit.length >= 2), okd = dbl0 && (coverData().ok || {})[r.k]; return {r, hit, dbl: dbl0 && !okd, okd}; });
+  const rows = coverRows(b); if (!rows.length) return '';
   const nD = rows.filter(x => x.dbl).length;
   const row = ({r, hit, dbl, okd}) => `<div class="idea" style="padding:8px 0;display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap"><span aria-hidden="true" style="width:20px">${dbl ? '⚠' : okd ? '✅' : hit.length ? '✓' : '–'}</span><div style="flex:1;min-width:200px"><b>${esc(r.t)}</b>
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">${hit.length ? hit.map(s2 => `<span class="flag ${dbl ? 'up' : ''}">${esc(s2.name)}${s2.typ ? ' *' : ''}</span>`).join('') : '<span class="muted" style="font-size:12.5px">Ikke fundet i jeres policer</span>'}</div>
     ${dbl || (r.ok && hit.length > 1) ? `<div class="muted" style="font-size:12.5px;margin-top:4px">${esc(r.tip)}</div>` : ''}
     ${dbl ? `<button class="btn small ghost" data-act="coverOk" data-k="${r.k}" style="margin-top:4px">Afklaret – ikke dobbelt</button>` : ''}
     ${okd ? `<div class="st-good" style="font-size:12.5px;margin-top:4px">✓ Afklaret${okd.note ? ': ' + esc(okd.note) : ''} <button class="btn small ghost" data-act="coverOk" data-k="${r.k}" data-v="0">Fortryd</button></div>` : ''}</div></div>`;
-  return `<div class="card" id="coverCard"><h2 style="display:flex;gap:8px;align-items:center"><span style="flex:1">Dækningsoverblik <span class="hint">mulig dobbeltdækning</span></span><button class="btn small" data-act="coverEdit">Ret dækninger</button></h2>
+  return `<div class="card" id="coverCard"><h2 style="display:flex;gap:8px;align-items:center"><span style="flex:1">Dækningsoverblik ${stBadge(nD, 'mulig dobbeltdækning', 'Ingen dobbeltdækning')}</span><button class="btn small" data-act="coverEdit">Ret dækninger</button></h2>
     ${nD ? `<div class="banner warn"><b>${nD} ${nD > 1 ? 'risici' : 'risiko'} er dækket flere steder</b> – tjek om I betaler dobbelt. Bankforsikringer er ikke med.</div>` : '<p class="muted" style="margin:0 0 6px">Ingen tegn på dobbeltdækning ud fra det, appen kender. Bankforsikringer er ikke med.</p>'}
     ${rows.filter(x => x.dbl).map(row).join('')}
     <details class="fold"><summary>Alle risici (${rows.length})</summary>${rows.filter(x => !x.dbl).map(row).join('')}</details>
@@ -1956,7 +1976,7 @@ function reviewCard(){
   else body = `<p style="margin:0">${r.lastSwitch ? 'Seneste skift: <b>' + dkDate(r.lastSwitch) + '</b> · ' : ''}Næste gennemgang: <b>${dkDate(st.due)}</b>${r.snoozedUntil ? ` <span class="badge warn">udsat (senest ${dkDate(st.max)})</span>` : ''}${st.isDue ? ' <span class="badge crit">⚠ nu</span>' : ` <span class="muted">(om ${st.daysLeft > 60 ? Math.round(st.daysLeft / 30.4) + ' måneder' : st.daysLeft + ' dage'})</span>`}</p>
     <div class="toolbar" style="margin:10px 0 0"><button class="btn small ${st.isDue ? 'primary' : ''}" data-act="revOpen">${st.isDue ? 'Start gennemgang' : 'Gennemgå nu'}</button>${st.isDue && st.canSnooze ? '<button class="btn small" data-act="revSnooze">Udsæt</button>' : ''}<button class="btn small ghost" data-act="revSetSwitch">Ret dato for skift</button></div>`;
   const rv = S.review && S.review.text ? `<details class="fold" style="margin-top:10px"><summary>Seneste gennemgang fra Claude (${esc(dkDate(S.review.date))})</summary><div class="ai" style="margin-top:6px">${md(S.review.text)}</div></details>` : '';
-  return `<div class="card"><h2>Forsikringsgennemgang <span class="hint">hvert ${REVIEW_YEARS}. år efter skift · månedlig betaling hos forsikringsselskaber</span></h2>${body}${rv}</div>`;
+  return `<div class="card"><h2>Forsikringsgennemgang ${st ? (st.isDue ? '<span class="badge crit stb">⚠ Tid til gennemgang</span>' : stBadge(0, '', 'Næste ' + dkDate(st.due))) : ''}<span class="hint">hvert ${REVIEW_YEARS}. år efter skift · månedlig betaling hos forsikringsselskaber</span></h2>${body}${rv}</div>`;
 }
 function setSwitchModal(){
   const r = S.insrev || {};
@@ -2050,7 +2070,7 @@ const REM_LOW = ['🧹', '📋', '🔌', '🔄'];
 function remindersHtml(b, yeShown){
   const all = reminderItems(b).filter(x => !(yeShown && x[3] === 'goYE')); if (!all.length) return '';
   const hi = all.filter(x => !REM_LOW.includes(x[0])), lo = all.filter(x => REM_LOW.includes(x[0])), items = hi.concat(lo), show = Math.max(4, hi.length), more = items.length - show, row = remRow;
-  return `<div class="card" id="remCard"><h2>Huskeliste${items.length > 1 ? ` <span class="hint">${items.length} punkter</span>` : ''}</h2>${items.slice(0, show).map(row).join('')}${more > 0 ? `<details class="fold rem-more"><summary>${more} mindre vigtig${more > 1 ? 'e' : 't'}</summary>${items.slice(show).map(row).join('')}</details>` : ''}</div>`;
+  return `<div class="card" id="remCard"><h2>Huskeliste ${stBadge(items.length, items.length > 1 ? 'punkter' : 'punkt')}</h2>${items.slice(0, show).map(row).join('')}${more > 0 ? `<details class="fold rem-more"><summary>${more} mindre vigtig${more > 1 ? 'e' : 't'}</summary>${items.slice(show).map(row).join('')}</details>` : ''}</div>`;
 }
 const remRow = ([ic, t, k, v]) => `<div class="idea" style="padding:8px 0;display:flex;gap:10px;align-items:center"><span aria-hidden="true">${ic}</span><span style="flex:1">${esc(t)}</span>${k === 'href' ? `<a class="btn small" href="${v}">Åbn</a>` : k === 'year' ? `<button class="btn small" data-act="gotoYearReview" data-y="${v}">Gennemse</button>` : k === 'year2' ? `<button class="btn small" data-act="gotoYear" data-y="${v}">Gennemse</button>` : String(v).startsWith('childKnownR:') ? (p => `<button class="btn small" data-act="childKnown" data-c="${p[1]}" data-l="${p[2]}" data-ev="${p[3]}" data-m="${p[4]}">Notér</button>`)(String(v).split(':')) : k === 'btn' ? (p => `<button class="btn small primary" data-act="${p[0]}" data-y="${p[2] || ''}">${esc(p[1])}</button>`)(String(v).split('|')) : `<button class="btn small" data-act="${v}">Åbn</button>`}</div>`;
 function remBudget(){ return S.years[String(new Date().getFullYear())] || B(); }
@@ -2418,7 +2438,7 @@ function chgCard(){
     <div style="display:flex;gap:6px;font-size:11px;color:var(--ink-3)">${sm.rows.map(r => `<span style="flex:1;text-align:center">${ymNice(r.k).split(' ')[0]}</span>`).join('')}</div>
     <div class="legend" style="margin-top:6px"><span><i style="background:var(--s1)"></i>${esc(P.provider)}</span><span><i style="background:var(--s2)"></i>Betal pr. kWh, andet selskab</span></div>`;
   const miss = chgMissing(), trend = chgTrend(sm), src = (S.chg || {}).source;
-  return `<div class="card"><h2 style="display:flex;gap:8px;align-items:center"><span style="flex:1">Ladeaftale-tjek <span class="hint">${esc(P.provider)} · seneste ${sm.n} måneder</span></span><button class="btn small" data-act="chgAdd">+ Tilføj måned</button></h2>
+  return `<div class="card"><h2 style="display:flex;gap:8px;align-items:center"><span style="flex:1">Ladeaftale-tjek ${chgMissing() ? `<span class="badge warn stb">⚠ ${esc(ymNice(chgMissing()))} mangler</span>` : stBadge(0, '', 'Opdateret')}<span class="hint">${esc(P.provider)} · seneste ${sm.n} måneder</span></span><button class="btn small" data-act="chgAdd">+ Tilføj måned</button></h2>
     ${src ? `<p class="muted" style="font-size:12.5px;margin:-4px 0 8px">🔄 ${esc(src)}</p>` : ''}
     <div class="tiles t4">${tile(esc(P.provider), kr(sm.clever), 'pr. år')}${tile('Bedste alternativ', kr(sm.best), esc(sm.bestName))}${tile(ok ? 'Status' : 'Kan spares', ok ? '<span class="st-good">✓ Fortsæt</span>' : `<span class="st-crit">${kr(sm.diff)}</span>`, ok ? (sm.diff > 0 ? `alternativ ${kr(sm.diff)} billigere – under grænsen` : `${kr(-sm.diff)} billigere end alternativ`) : 'pr. år – overvej at skifte')}${tile('Forbrug', fmt(sm.kwh) + ' kWh', 'pr. år · ' + Math.round(sm.pub / Math.max(1, sm.kwh) * 100) + ' % ude')}</div>
     ${miss ? `<div class="banner warn">Mangler tal for ${ymNice(miss)}. <button class="btn small" data-act="chgAdd" data-k="${miss}">Tilføj</button></div>` : ''}
@@ -2603,7 +2623,7 @@ function vInsurance(){
     ${tile(L.some(x => insPrice(x.l).next) ? 'Ny årspris' + (L.map(x => insPrice(x.l).next).find(Boolean)?.year ? ' ' + L.map(x => insPrice(x.l).next).find(Boolean).year : '') : 'Årspris efter seneste stigning', kr(totNow), (totNow - tot >= 0 ? '+' : '') + kr(totNow - tot) + ' vs. budget')}
     ${tile('Mulig besparelse fra tilbud', kr(potential), quotes.length + ' tilbud registreret')}
   </div>
-  <div class="card"><div style="display:flex;align-items:center;gap:8px;margin-bottom:12px"><h2 style="margin:0;flex:1">Jeres policer</h2><button class="btn small primary" data-act="policy">+ Ny / skift forsikring</button></div><div class="tscroll"><table class="t ins"><thead><tr><th>Forsikring</th><th>Budget ${esc(S.year)}</th><th>Ny årspris</th><th>Pr. md.</th><th>Ændring</th><th>Bedste tilbud</th><th></th></tr></thead><tbody>
+  <div class="card"><div style="display:flex;align-items:center;gap:8px;margin-bottom:12px"><h2 style="margin:0;flex:1">Jeres policer ${stBadge(L.filter(({l}) => monthlyIssue(l)).length, 'ikke månedlig', 'Månedlig betaling')}</h2><button class="btn small primary" data-act="policy">+ Ny / skift forsikring</button></div><div class="tscroll"><table class="t ins"><thead><tr><th>Forsikring</th><th>Budget ${esc(S.year)}</th><th>Ny årspris</th><th>Pr. md.</th><th>Ændring</th><th>Bedste tilbud</th><th></th></tr></thead><tbody>
   ${L.map(({l}) => { const p = insPrice(l), m = S.ins.lines[l.id] || {}, q = best[l.id];
     const d = q ? p.now - q.yearly : 0;
     return `<tr><td><b>${esc(l.name)}</b><span class="p">${esc(m.provider || 'Selskab ikke angivet')}${m.renewal ? ' · hovedforfald ' + MONL[+m.renewal - 1] : ''}${monthlyIssue(l) ? ' · <span class="st-crit">⚠ ' + esc(payTerms(l).t) + ' betaling – skal være månedlig</span>' : !needsMonthly(l) ? ' · via ' + VIA[viaOf(l)].toLowerCase() : ''}</span><span class="p mob"><b>${fmt(p.now)} kr/år</b>${p.next ? ' fra ' + (p.next.year || 'næste år') + ' · ' + fmt(p.next.monthly) + ' kr/md' : ' · budget ' + fmt(p.budget)}${Math.abs(p.change) >= 0.5 && p.n >= 4 ? ' · ' + (p.change > 0 ? '▲ ' : '▼ ') + pct(p.change) : ''}${q ? ' · tilbud ' + fmt(q.yearly) + ' (' + esc(q.company) + ')' : ''}</span></td>
@@ -2864,7 +2884,7 @@ function taxCard(Y){
     <span class="num" style="white-space:nowrap;text-align:right">${x.rente == null ? '<span class="st-crit">rente mangler</span>' : '<b>' + kr(x.rente) + '/år</b>' + (x.est ? `<div class="muted" style="font-size:11.5px;font-weight:400">skøn ud fra ${Y - 1}</div>` : x.src ? `<div class="muted" style="font-size:11.5px;font-weight:400;max-width:140px;overflow:hidden;text-overflow:ellipsis">${esc(x.src)}</div>` : '')}</span>
     <button class="btn small ${x.rente == null ? 'primary' : 'ghost'}" data-act="taxLoan" data-l="${x.l.id}" data-y="${Y}">${x.rente == null ? 'Skriv rente' : 'Ret'}</button></div>`;
   const others = t.ty.other || [];
-  return `<div class="card" id="taxCard"><h2 style="display:flex;gap:8px;align-items:center"><span style="flex:1">Forskudsopgørelse ${Y} <span class="hint">${done}/${items.length} tjekket</span></span><a class="btn small" href="https://skat.dk" target="_blank" rel="noopener">skat.dk ↗</a></h2>
+  return `<div class="card" id="taxCard"><h2 style="display:flex;gap:8px;align-items:center"><span style="flex:1">Forskudsopgørelse ${Y} ${stBadge(items.length - done, 'mangler', 'Alt tjekket')}</span><a class="btn small" href="https://skat.dk" target="_blank" rel="noopener">skat.dk ↗</a></h2>
     <div class="tiles t3">${tile('Rentefradrag', kr(Math.round(tot('rente'))), 'værdi ca. ' + Math.round(P.rentVal * 100) + ' %')}${tile('Andre fradrag', kr(Math.round(tot('lig'))), 'a-kasse, kontingent, kørsel m.m.')}${tile('Skatteværdi i alt', kr(tot('save')), 'ca. pr. år for jer begge')}</div>
     ${t.rest ? (done === items.length ? `<p class="muted" style="font-size:12.5px;margin:10px 0 0">Restskat på ${kr(t.rest)} for ${t.restY} i budgettet – tjeklisten herunder er gennemgået ✓</p>` : `<div class="banner warn">Budgettet har en post med <b>restskat på ${kr(t.rest)}</b> for ${t.restY}. Det tyder på, at forskuddet var for lavt – gennemgå punkterne herunder, især løn og renter.</div>`) : ''}
     <h4 style="margin:12px 0 2px">Tal til skat.dk</h4><div class="muted" style="font-size:12.5px">Beløb pr. person med Skats betegnelser. Fælles lån er delt ligeligt – ret fordelingen under lånet.</div>
@@ -2884,9 +2904,11 @@ function taxCard(Y){
     ${docsHtml('skat-' + Y)}
     <p class="muted" style="font-size:12.5px;margin:8px 0 0">Skatteværdien er et skøn (renter ca. ${Math.round(P.rentVal * 100)} %, øvrige fradrag ca. ${(P.ligVal * 100).toFixed(1).replace('.', ',')} %). Satser og lofter ændres hvert år – <button class="btn small ghost" data-act="taxParams">Ret satser</button></p></div>`;
 }
+function aarsTodo(Y){ const ty = (taxData().years || {})[Y] || {}; return [!(ty.result || {}).kind, ty.commuteLater && !Object.values(ty.commute || {}).some(c => +c.km), ty.otherLater && !(ty.other || []).length].filter(Boolean).length; }
+function aarsBadge(Y){ const n = new Date(); return n.getFullYear() > Y + 1 || (n.getFullYear() === Y + 1 && n.getMonth() >= 2) ? stBadge(aarsTodo(Y), 'mangler', 'Klaret') : '<span class="badge stb">Kommer i marts ' + (Y + 1) + '</span>'; }
 function aarsCard(Y){
   const t = taxCalc(Y), r = t.ty.result || {}, ch = t.ty.check || {};
-  return `<div class="card" id="aarsCard"><h2>Årsopgørelse ${Y}</h2>
+  return `<div class="card" id="aarsCard"><h2>Årsopgørelse ${Y} ${aarsBadge(Y)}</h2>
     <p class="muted" style="margin:0 0 8px">Kommer på skat.dk i marts. Tjek at renter, kørsel og fradrag passer med tallene herunder, og upload den, så Claude kan sammenligne.</p>
     <div class="row2"><label class="field">Resultat<select class="inp" id="aaKind" data-y="${Y}"><option value="">–</option><option value="rest" ${r.kind === 'rest' ? 'selected' : ''}>Restskat</option><option value="over" ${r.kind === 'over' ? 'selected' : ''}>Overskydende skat</option></select></label>
     <label class="field">Beløb (kr)<input class="inp num" id="aaAmt" inputmode="decimal" value="${r.amount ? fmt(r.amount) : ''}"></label></div>
@@ -2902,7 +2924,7 @@ function aarsCard(Y){
 }
 function taxView(){
   const Y = taxYear(), m = new Date().getMonth();
-  return taxCard(Y) + (m >= 2 && m <= 5 ? aarsCard(Y - 1) : `<details class="fold card" style="padding:12px 16px"><summary>Årsopgørelse ${Y - 1}</summary>${aarsCard(Y - 1).replace(/^<div class="card" id="aarsCard">/, '<div id="aarsCard">')}</details>`);
+  return taxCard(Y) + (m >= 2 && m <= 5 ? aarsCard(Y - 1) : `<details class="fold card" style="padding:12px 16px"><summary>Årsopgørelse ${Y - 1} ${aarsBadge(Y - 1)}</summary>${aarsCard(Y - 1).replace(/^<div class="card" id="aarsCard">/, '<div id="aarsCard">')}</details>`);
 }
 function taxModal(kind, Y, key){
   const t = taxCalc(+Y), ps = t.ps;

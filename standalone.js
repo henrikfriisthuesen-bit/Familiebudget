@@ -231,7 +231,7 @@
   document.addEventListener('click', e => { if (e.target.closest('[data-act="syncSetup"]')){ e.preventDefault(); openSetup(); } });
 
   /* ---------- ny version ---------- */
-  const APP_VERSION = 'familiebudget-v40';
+  const APP_VERSION = 'familiebudget-v41';
   let verShown = false, verChecked = 0;
   async function checkVersion(){
     if (verShown || !navigator.onLine || Date.now() - verChecked < 5 * 60e3) return; verChecked = Date.now();
@@ -268,6 +268,7 @@
   const canNotify = () => 'Notification' in window && 'serviceWorker' in navigator;
   const permOK = async () => { if (!('Notification' in window)) return false; if (Notification.permission === 'granted') return true; try { return (await navigator.permissions.query({ name: 'notifications' })).state === 'granted'; } catch (e) { return false; } };
   window.FBReminders = async items => {
+    const bb = document.getElementById('bellBtn'); if (bb){ bb.dataset.n = items.length; bell(); }
     try { if (navigator.setAppBadge){ items.length ? await navigator.setAppBadge(items.length) : await navigator.clearAppBadge(); } } catch (e) {}
     if (!canNotify() || lsGet(NKEY) !== 'on' || !items.length || !(await permOK())) return;
     const today = new Date().toISOString().slice(0, 10), sig = today + '|' + items.join('|');
@@ -285,8 +286,10 @@
     const bb = document.getElementById('bellBtn'); if (bb) bb.dataset.ok = '1'; bell(); alertBox('Notifikationer er slået til. Du får besked, når du åbner appen og der er noget på huskelisten' + (bg ? ', og den 3.–10. i hver måned om at afstemme – også når appen er lukket.' : '. App-ikonet viser antallet af punkter på huskelisten.'));
   }
   function alertBox(t){ const el = document.getElementById('toast'); if (el){ el.textContent = t; el.classList.add('on'); clearTimeout(el.__t); el.__t = setTimeout(() => el.classList.remove('on'), 5000); } }
-  function bell(){ const b = document.getElementById('bellBtn'); if (!b) return; const on = lsGet(NKEY) === 'on' && 'Notification' in window && Notification.permission !== 'denied' || (lsGet(NKEY) === 'on' && b.dataset.ok === '1'); b.textContent = on ? '🔔' : '🔕'; b.title = on ? 'Notifikationer er slået til (tryk for at slå fra)' : 'Slå notifikationer til'; }
-  function addBell(){ const top = document.querySelector('.top'); if (!top || document.getElementById('bellBtn')) return; const b = document.createElement('button'); b.id = 'bellBtn'; b.className = 'btn small ghost'; b.type = 'button'; b.setAttribute('aria-label', 'Notifikationer'); b.addEventListener('click', () => enableNotify(b)); top.insertBefore(b, document.getElementById('syncBtn') || document.getElementById('yearSel')); bell(); }
+  const notifyOn = () => { const b = document.getElementById('bellBtn'); return lsGet(NKEY) === 'on' && 'Notification' in window && Notification.permission !== 'denied' || (lsGet(NKEY) === 'on' && !!b && b.dataset.ok === '1'); };
+  function bell(){ const b = document.getElementById('bellBtn'); if (!b) return; const n = +b.dataset.n || 0; b.textContent = (notifyOn() ? '🔔' : '🔕') + (n ? ' ' + n : ''); b.title = 'Huskeliste' + (n ? ` (${n} punkt${n > 1 ? 'er' : ''})` : '') + (notifyOn() ? ' · notifikationer er slået til' : ' · notifikationer er slået fra'); b.setAttribute('aria-label', b.title); }
+  window.FBNotify = { on: notifyOn, toggle: () => enableNotify(document.getElementById('bellBtn')) };
+  function addBell(){ const top = document.querySelector('.top'); if (!top || document.getElementById('bellBtn')) return; const b = document.createElement('button'); b.id = 'bellBtn'; b.className = 'btn small ghost'; b.type = 'button'; b.setAttribute('aria-label', 'Huskeliste'); b.addEventListener('click', () => window.FBOpenReminders ? window.FBOpenReminders() : enableNotify(b)); top.insertBefore(b, document.getElementById('syncBtn') || document.getElementById('yearSel')); bell(); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', addBell); else addBell();
 
   /* ---------- offline-cache ---------- */

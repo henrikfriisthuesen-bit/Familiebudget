@@ -610,7 +610,7 @@ function addCardToggles(){
 }
 function afterRender(){
   if (S.tab === 'oversigt'){ drawCharts(); addCardToggles(); }
-  if (window.FBReminders && B()){ try { window.FBReminders(reminderItems(B()).map(x => x[1])); } catch (e){} }
+  if (window.FBReminders && B()){ try { window.FBReminders(reminderItems(remBudget()).map(x => x[1])); } catch (e){} }
 }
 let lastW = innerWidth, lastMobile = innerWidth < 900;
 window.addEventListener('resize', () => { clearTimeout(window.__rz); window.__rz = setTimeout(() => {
@@ -765,26 +765,26 @@ function transferAlerts(){
 function transfersCard(b){
   const list = transferLines(b); if (!list.length) return '';
   const G = [['in', 'Fra lønkonti til budgetkontoen'], ['lon', 'Fra budgetkontoen til lønkontoen'], ['out', 'Fra budgetkontoen til andre konti'], ['save', 'Fra budgetkontoen til opsparing']];
-  const nCh = list.filter(x => x.ch.length).length;
+  const nCh = list.filter(x => x.ch.some(c => !(S.hh.trDone || {})[trKey(b.year, x.l.id, c.m)])).length, nAll = list.filter(x => x.ch.length).length;
   const amt = x => { const sc = detectSchedule(x.l.amounts), first = x.l.amounts.map(v => +v || 0).find(v => v) || 0; return sc.f === 1 ? `${fmt(first)} kr/md` : `${fmt(first)} kr ${schedLabel(sc)}`; };
   const row = x => `<div class="idea" style="padding:7px 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:170px">${esc(x.l.name)}</span><span class="num" style="font-weight:600;white-space:nowrap">${amt(x)}</span>
-    <span style="flex-basis:100%;display:flex;gap:6px;flex-wrap:wrap;font-size:12.5px">${x.ch.length ? x.ch.map(c => { const dn = (S.hh.trDone || {})[trKey(b.year, x.l.id, c.m)]; return `<span class="flag ${dn ? '' : c.to > c.from ? 'up' : 'dn'}" title="Første gang ${bankDayTxt(lastBankDay(+b.year, c.m))} (sidste bankdag)">${dn ? '✓ ' : ''}Fra ${MONL[c.m]}: ${fmt(c.from)} → ${fmt(c.to)}${dn ? ' · rettet' : ''}</span>`; }).join('') : `<span class="muted">Uændret${S.years[String(+b.year - 1)] ? ' fra ' + (+b.year - 1) : ''}</span>`}</span></div>`;
+    <span style="flex-basis:100%;display:flex;gap:6px;flex-wrap:wrap;font-size:12.5px">${x.ch.length ? x.ch.map(c => { const k = trKey(b.year, x.l.id, c.m), dn = (S.hh.trDone || {})[k]; return `<span style="display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap"><span class="flag ${dn ? '' : c.to > c.from ? 'up' : 'dn'}" title="Første gang ${bankDayTxt(lastBankDay(+b.year, c.m))} (sidste bankdag)">${dn ? '✓ ' : ''}Fra ${MONL[c.m]}: ${fmt(c.from)} → ${fmt(c.to)}${dn ? ' · rettet ' + esc(dkDate(dn)) : ''}</span>${dn ? `<button class="btn small ghost" data-act="trUndo" data-y="${esc(k)}" title="Markér som ikke rettet">Fortryd</button>` : `<button class="btn small primary" data-act="trDone" data-y="${esc(k)}" title="Markér som rettet i netbanken">Rettet ✓</button>`}</span>`; }).join('') : `<span class="muted">Uændret${S.years[String(+b.year - 1)] ? ' fra ' + (+b.year - 1) : ''}</span>`}</span></div>`;
   return `<div class="card" id="trCard"><h2>Faste overførsler i netbanken <span class="hint">${esc(b.year)}</span></h2>
-    ${nCh ? `<div class="banner warn"><b>${nCh} ${nCh > 1 ? 'overførsler' : 'overførsel'} skal rettes i banken</b> i ${esc(b.year)} – se de gule og røde mærker herunder.</div>` : `<p class="muted" style="margin:0 0 6px">Ingen af de faste overførsler ændrer sig i ${esc(b.year)}.</p>`}
+    ${nCh ? `<div class="banner warn"><b>${nCh} ${nCh > 1 ? 'overførsler' : 'overførsel'} skal rettes i banken</b> i ${esc(b.year)} – se de gule og røde mærker herunder.</div>` : nAll ? `<p class="st-good" style="margin:0 0 6px">✓ Alle ændringer i ${esc(b.year)} er rettet i netbanken.</p>` : `<p class="muted" style="margin:0 0 6px">Ingen af de faste overførsler ændrer sig i ${esc(b.year)}.</p>`}
     ${G.map(([k, t]) => { const g = list.filter(x => x.dir === k); return g.length ? `<h4 style="margin:10px 0 2px">${t}</h4>${g.map(row).join('')}` : ''; }).join('')}
-    <p class="muted" style="font-size:12.5px;margin:8px 0 0">Poster der trækkes fra lønkontoen, markeres i postens indstillinger (“Trækkes fra lønkontoen”).</p></div>`;
+    <p class="muted" style="font-size:12.5px;margin:8px 0 0">Tryk “Rettet ✓”, når en ændring er lavet i netbanken – så bliver den ikke ved med at stå på Huskelisten. Alle overførsler går den sidste bankdag i måneden. Poster der trækkes fra lønkontoen, markeres i postens indstillinger (“Trækkes fra lønkontoen”).</p></div>`;
 }
 function yearEndState(){
   const n = new Date(), m = n.getMonth(), Y = m >= 10 ? n.getFullYear() : m === 0 ? n.getFullYear() - 1 : null; if (Y == null) return null;
   const b = S.years[String(Y)]; if (!b) return null; const nb = S.years[String(Y + 1)], man = ((S.hh.yearEnd || {})[Y]) || {};
   const pl = bufferPlan(b, calc(b)), sp = (S.hh.surplus || {})[Y];
-  const nbTr = nb ? transferLines(nb).filter(x => x.ch.some(c => c.m === 0)).length : 0;
+  const nbJan = nb ? transferLines(nb).filter(x => x.ch.some(c => c.m === 0)) : [], nbTr = nbJan.length, nbTrOk = nbTr && nbJan.every(x => (S.hh.trDone || {})[trKey(Y + 1, x.l.id, 0)]);
   const insJF = insLines(b).filter(({l}) => { const mm = (S.ins.lines || {})[l.id]; return mm && (+mm.renewal === 1 || +mm.renewal === 2) && viaOf(l) === 'selskab' && sum(l.amounts); }).map(({l}) => l.name);
   const kids = (S.hh.children || []).map(k => childLineFor(b, k.name)).filter(Boolean), kidsOk = kids.every(h => knownChange(h.l, Y + 1));
   const items = [
     {k: 'rec', t: `Afstem december ${Y}`, done: isRec(b, 11), act: `<button class="btn small" data-act="yeGo" data-y="${Y}" data-t="afstem">Afstem</button>`},
     {k: 'draft', t: `Godkend budget ${Y + 1}`, done: !!nb && !nb.draft, act: nb ? `<button class="btn small" data-act="gotoYear" data-y="${Y + 1}">Gennemse</button>` : `<button class="btn small" data-act="newYear">Opret</button>`},
-    {k: 'tr', t: `Ret de faste overførsler i netbanken til ${Y + 1}${nbTr ? ` – ${nbTr} ændres fra januar` : ''}`, man: true, done: !!man.tr, act: nb ? `<button class="btn small ghost" data-act="yeGo" data-y="${Y + 1}" data-t="oversigt" data-h="trCard">Vis</button>` : ''},
+    {k: 'tr', t: `Ret de faste overførsler i netbanken til ${Y + 1}${nbTr ? ` – ${nbTr} ændres fra januar` : ''}`, man: !nbTrOk, done: !!man.tr || !!nbTrOk, act: nb ? `<button class="btn small ghost" data-act="yeGo" data-y="${Y + 1}" data-t="oversigt" data-h="trCard">Vis</button>` : ''},
     {k: 'sp', t: pl.move >= 1000 || sp ? `Flyt overskud ud over bufferen${sp ? ` – ${kr(sp.amt)} til ${sp.to}` : ` – ca. ${kr(pl.move)}`} og lav overførslen i banken` : 'Overskud: intet at flytte – lad saldoen stå', done: sp ? !!sp.done : pl.move < 1000, act: sp && !sp.done ? `<button class="btn small primary" data-act="surplusDone" data-y="${Y}">Gjort ✓</button>` : !sp && pl.move >= 1000 ? `<button class="btn small primary" data-act="surplusMove" data-y="${Y}">Flyt</button>` : ''},
     {k: 'ins', t: insJF.length ? `Tjek forsikringer med hovedforfald i januar–februar: ${insJF.join(', ')}` : 'Ingen selskabsforsikringer med hovedforfald i januar–februar', man: !!insJF.length, done: !insJF.length || !!man.ins, act: insJF.length ? '<a class="btn small ghost" href="#forsikringer">Vis</a>' : ''},
     {k: 'kids', t: kids.length ? `Notér nye satser for børne- og ungeydelse i ${Y + 1}` : 'Ingen børneydelser at tjekke', done: kidsOk, act: kids.length && !kidsOk ? `<button class="btn small ghost" data-act="yeGo" data-y="${Y}" data-t="oversigt">Vis</button>` : ''}
@@ -794,7 +794,7 @@ function yearEndState(){
 function yearEndCard(){
   const st = yearEndState(); if (!st || (S.year !== String(st.y) && S.year !== String(st.y + 1))) return '';
   const done = st.items.length - st.left;
-  return `<div class="card"><h2>Årsskifte ${st.y} → ${st.y + 1} <span class="hint">${done}/${st.items.length} klaret</span></h2>
+  return `<div class="card" id="yeCard"><h2>Årsskifte ${st.y} → ${st.y + 1} <span class="hint">${done}/${st.items.length} klaret</span></h2>
     ${st.items.map(i => `<div class="idea" style="padding:7px 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap">${i.man ? `<input type="checkbox" data-act="yeCheck" data-y="${st.y}" data-k="${i.k}" ${i.done ? 'checked' : ''} aria-label="${esc(i.t)}" style="width:18px;height:18px">` : `<span aria-hidden="true" style="width:18px;text-align:center">${i.done ? '✅' : '⬜'}</span>`}<span style="flex:1;min-width:200px;${i.done ? 'color:var(--ink-3);text-decoration:line-through' : ''}">${esc(i.t)}</span>${i.done ? '' : i.act}</div>`).join('')}
     <p class="muted" style="font-size:12.5px;margin:6px 0 0">Punkter med ✅ krydses af automatisk. Sæt selv flueben ved dem, I har gjort i banken.</p></div>`;
 }
@@ -2024,7 +2024,7 @@ function reminderItems(b){
     if (rec && !rec.done) items.unshift(['🏦', `Husk at overføre ${kr(rec.amt)} fra budgetkontoen til ${rec.to} i banken (${MONL[rec.tm]} ${rec.ty}) – tryk Gjort, når det er overført`, 'btn', 'surplusDone|Gjort ✓|' + sy]);
     else if (sb && !rec){ const pl = bufferPlan(sb, calc(sb)); if (pl.move >= 1000) items.unshift(['💰', `Ca. ${kr(pl.move)} af overskuddet for ${sy} kan flyttes fra budgetkontoen til opsparing – bufferen på ${kr(pl.buf)} holder stadig`, 'btn', 'surplusMove|Flyt|' + sy]); } }
   transferAlerts().forEach(a => items.unshift(['🏦', `Ret fast overførsel i netbanken: ${a.x.l.name} ${fmt(a.c.from)} → ${fmt(a.c.to)} kr – første gang ${bankDayTxt(a.d)} (sidste bankdag i ${MONL[a.c.m]})`, 'btn', `trDone|Rettet ✓|${a.key}`]));
-  { const ye = yearEndState(); if (ye && ye.left) items.push(['🗓', `Årsskifte ${ye.y} → ${ye.y + 1}: ${ye.left} punkt${ye.left > 1 ? 'er' : ''} mangler på tjeklisten`, 'href', '#oversigt']); }
+  { const ye = yearEndState(); if (ye && ye.left) items.push(['🗓', `Årsskifte ${ye.y} → ${ye.y + 1}: ${ye.left} punkt${ye.left > 1 ? 'er' : ''} mangler på tjeklisten`, 'act', 'goYE']); }
   { const sm = chgSummary(), st = chgStreak(); if (sm && sm.diff <= chgP().threshold && st >= 6) items.push(['⚡', `${sm.bestName} har været billigere end ${chgP().provider} ${st} måneder i træk – overvej at skifte ladeaftale`, 'href', '#el']); }
   try { taxReminders().forEach(x => items.push(x)); } catch (e){}
   const pend = b.linked ? pendingFromPrev(S.year).length : 0;
@@ -2036,10 +2036,24 @@ function reminderItems(b){
 const REM_LOW = ['🧹', '📋', '🔌', '🔄'];
 function remindersHtml(b){
   const all = reminderItems(b); if (!all.length) return '';
-  const hi = all.filter(x => !REM_LOW.includes(x[0])), lo = all.filter(x => REM_LOW.includes(x[0])), items = hi.concat(lo), show = Math.max(4, hi.length), more = items.length - show;
-  const row = ([ic, t, k, v]) => `<div class="idea" style="padding:8px 0;display:flex;gap:10px;align-items:center"><span aria-hidden="true">${ic}</span><span style="flex:1">${esc(t)}</span>${k === 'href' ? `<a class="btn small" href="${v}">Åbn</a>` : k === 'year' ? `<button class="btn small" data-act="gotoYearReview" data-y="${v}">Gennemse</button>` : k === 'year2' ? `<button class="btn small" data-act="gotoYear" data-y="${v}">Gennemse</button>` : String(v).startsWith('childKnownR:') ? (p => `<button class="btn small" data-act="childKnown" data-c="${p[1]}" data-l="${p[2]}" data-ev="${p[3]}" data-m="${p[4]}">Notér</button>`)(String(v).split(':')) : k === 'btn' ? (p => `<button class="btn small primary" data-act="${p[0]}" data-y="${p[2] || ''}">${esc(p[1])}</button>`)(String(v).split('|')) : `<button class="btn small" data-act="${v}">Åbn</button>`}</div>`;
-  return `<div class="card"><h2>Huskeliste${items.length > 1 ? ` <span class="hint">${items.length} punkter</span>` : ''}</h2>${items.slice(0, show).map(row).join('')}${more > 0 ? `<details class="fold rem-more"><summary>${more} mindre vigtig${more > 1 ? 'e' : 't'}</summary>${items.slice(show).map(row).join('')}</details>` : ''}</div>`;
+  const hi = all.filter(x => !REM_LOW.includes(x[0])), lo = all.filter(x => REM_LOW.includes(x[0])), items = hi.concat(lo), show = Math.max(4, hi.length), more = items.length - show, row = remRow;
+  return `<div class="card" id="remCard"><h2>Huskeliste${items.length > 1 ? ` <span class="hint">${items.length} punkter</span>` : ''}</h2>${items.slice(0, show).map(row).join('')}${more > 0 ? `<details class="fold rem-more"><summary>${more} mindre vigtig${more > 1 ? 'e' : 't'}</summary>${items.slice(show).map(row).join('')}</details>` : ''}</div>`;
 }
+const remRow = ([ic, t, k, v]) => `<div class="idea" style="padding:8px 0;display:flex;gap:10px;align-items:center"><span aria-hidden="true">${ic}</span><span style="flex:1">${esc(t)}</span>${k === 'href' ? `<a class="btn small" href="${v}">Åbn</a>` : k === 'year' ? `<button class="btn small" data-act="gotoYearReview" data-y="${v}">Gennemse</button>` : k === 'year2' ? `<button class="btn small" data-act="gotoYear" data-y="${v}">Gennemse</button>` : String(v).startsWith('childKnownR:') ? (p => `<button class="btn small" data-act="childKnown" data-c="${p[1]}" data-l="${p[2]}" data-ev="${p[3]}" data-m="${p[4]}">Notér</button>`)(String(v).split(':')) : k === 'btn' ? (p => `<button class="btn small primary" data-act="${p[0]}" data-y="${p[2] || ''}">${esc(p[1])}</button>`)(String(v).split('|')) : `<button class="btn small" data-act="${v}">Åbn</button>`}</div>`;
+function remBudget(){ return S.years[String(new Date().getFullYear())] || B(); }
+function remindersModal(){
+  const b = remBudget(); if (!b) return; const all = reminderItems(b), items = all.filter(x => !REM_LOW.includes(x[0])).concat(all.filter(x => REM_LOW.includes(x[0])));
+  const nf = window.FBNotify, on = nf && nf.on();
+  openModal(`<h2>Huskeliste <span class="hint">${items.length ? items.length + ' punkt' + (items.length > 1 ? 'er' : '') : ''}</span></h2>
+    ${items.length ? items.map(remRow).join('') : '<p class="muted" style="margin:0">Der er intet på huskelisten lige nu ✓</p>'}
+    <div class="acts">${nf ? `<button class="btn small ghost" data-act="remNotify">${on ? '🔔 Notifikationer er slået til – slå fra' : '🔕 Slå notifikationer til'}</button>` : ''}<span class="sp"></span><button class="btn" data-act="close">Luk</button></div>`, sh => {
+    MODAL_ACTS = { remNotify(){ closeModal(); nf.toggle(); } };
+    sh.addEventListener('click', ev => { const t = ev.target.closest('[data-act],a[href]'); if (!t || t.dataset.act === 'close' || t.dataset.act === 'remNotify') return;
+      if (['trDone', 'surplusDone'].includes(t.dataset.act)) setTimeout(() => { if (!$('#modal').classList.contains('hidden')) remindersModal(); }, 0);
+      else closeModal(); });
+  });
+}
+window.FBOpenReminders = () => { if (B()) remindersModal(); };
 
 /* ---------- TOTALOVERBLIK ---------- */
 const totOpen = new Set();
@@ -3210,6 +3224,9 @@ const ACTS = {
   taxCheck(t){ const k = t.dataset.k, on = t.checked; saveTax(td => { const ty = taxYearData(td, t.dataset.y); ty.check = Object.assign({}, ty.check); if (on) ty.check[k] = todayStr(); else delete ty.check[k]; }); render(); },
   aarsSave(t){ const y = t.dataset.y, kd = $('#aaKind').value, a = parseNum($('#aaAmt').value || '0'); saveTax(td => { const ty = taxYearData(td, y); ty.result = kd ? {kind: kd, amount: Math.round(a || 0), date: todayStr()} : null; }); render(); toast('Resultat gemt ✓'); },
   trDone(t){ const k = t.dataset.y; S.hh = Object.assign({}, S.hh, {trDone: Object.assign({}, S.hh.trDone, {[k]: todayStr()})}); saveHH(); render(); toast('Markeret som rettet i banken ✓'); },
+  trUndo(t){ const k = t.dataset.y, d = Object.assign({}, S.hh.trDone); delete d[k]; S.hh = Object.assign({}, S.hh, {trDone: d}); saveHH(); render(); toast('Markeringen er fjernet'); },
+  remOpen(){ remindersModal(); },
+  goYE(){ const st = yearEndState(); if (st && S.year !== String(st.y) && S.year !== String(st.y + 1)){ S.year = String(st.y); store.set('budget.year', S.year); } S.tab = 'oversigt'; history.replaceState(null, '', '#oversigt'); render(); setTimeout(() => { const e = document.getElementById('yeCard'); if (e) e.scrollIntoView({behavior: 'smooth', block: 'start'}); }, 60); },
   surplusMove(t){ surplusModal(t.dataset.y || S.year); },
   surplusDone(t){ const y = t.dataset.y || S.year, r = (S.hh.surplus || {})[y]; if (!r) return; S.hh = Object.assign({}, S.hh, {surplus: Object.assign({}, S.hh.surplus, {[y]: Object.assign({}, r, {done: true, doneDate: todayStr()})})}); saveHH(); render(); toast('Overførslen er markeret som gjort ✓'); },
   yeCheck(t){ const y = t.dataset.y, k = t.dataset.k, ye = Object.assign({}, S.hh.yearEnd), cur = Object.assign({}, ye[y]); if (t.checked) cur[k] = todayStr(); else delete cur[k]; ye[y] = cur; S.hh = Object.assign({}, S.hh, {yearEnd: ye}); saveHH(); render(); },

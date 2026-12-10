@@ -52,7 +52,7 @@
   const db = { doc, collection };
 
   /* ---------- download af filer ---------- */
-  const MIME = { xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', json: 'application/json', csv: 'text/csv' };
+  const MIME = { xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', json: 'application/json', csv: 'text/csv', ics: 'text/calendar' };
   const downloads = {
     async save({ filename, data }){
       const ext = filename.split('.').pop().toLowerCase();
@@ -282,7 +282,7 @@
   document.addEventListener('click', e => { if (e.target.closest('[data-act="syncSetup"]')){ e.preventDefault(); openSetup(); } });
 
   /* ---------- ny version ---------- */
-  const APP_VERSION = 'familiebudget-v53';
+  const APP_VERSION = 'familiebudget-v54';
   let verShown = false, verChecked = 0;
   async function checkVersion(){
     if (verShown || !navigator.onLine || Date.now() - verChecked < 5 * 60e3) return; verChecked = Date.now();

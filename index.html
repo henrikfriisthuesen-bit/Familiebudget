@@ -1258,9 +1258,9 @@ function childCard(b){
 /* ---------- EFTERSKOLE ---------- */
 const EFS_PRICE = 90000, EFS_RATES = 10;
 function efsLine(b){ return b ? allLines(b, (l, c) => c.type === 'savings' && /efterskole/i.test(l.name))[0] || null : null; }
-function efsData(){ return Object.assign({price: {}, start: {}, rates: EFS_RATES}, S.hh.efterskole || {}); }
+function efsData(){ return Object.assign({price: {}, start: {}, dep: {}, rates: EFS_RATES}, S.hh.efterskole || {}); }
 function efsKids(){ const d = efsData(); return (S.hh.children || []).map(k => { const p = ymParse(k.born); if (!p) return null;
-  return {name: k.name, start: d.start[k.name] || ymStr(p.y + 16, 7), price: +(d.price[k.name] ?? EFS_PRICE)}; }).filter(Boolean).sort((a, b) => a.start.localeCompare(b.start)); }
+  const dp = (d.dep || {})[k.name] || {}; return {name: k.name, start: d.start[k.name] || ymStr(p.y + 16, 7), price: +(d.price[k.name] ?? EFS_PRICE), dep: Math.max(0, +dp.v || 0), depYm: dp.ym || ''}; }).filter(Boolean).sort((a, b) => a.start.localeCompare(b.start)); }
 function efsDeposits(){
   const ys = Object.keys(S.years).map(Number).sort((a, b) => a - b), dep = {}; let last = 0;
   for (const y of ys){ const h = efsLine(S.years[y]); if (!h) continue; h.l.amounts.forEach((v, m) => { dep[y * 12 + m] = +v || 0; }); const nz = h.l.amounts.map(v => +v || 0).filter(v => v); if (nz.length) last = nz[nz.length - 1]; }
@@ -1270,14 +1270,19 @@ function efsSim(extra = 0, xFrom = 0){
   const d = efsData(), kids = efsKids(); if (!kids.length || d.balance == null || !d.asOf) return null;
   const rates = Math.max(1, +d.rates || EFS_RATES), D = efsDeposits(), a = new Date(d.asOf + 'T12:00:00');
   let t = a.getFullYear() * 12 + a.getMonth(); if (a >= lastBankDay(a.getFullYear(), a.getMonth())) t++;
-  const t0 = t, pay = {}, out = kids.map(k => { const p = ymParse(k.start), s0 = p.y * 12 + p.m; for (let i = 0; i < rates; i++) pay[s0 + i] = (pay[s0 + i] || []).concat({k: k.name, v: k.price / rates}); return Object.assign({}, k, {s0, short: 0, balAtStart: 0}); });
-  const end = Math.max(...out.map(k => k.s0 + rates - 1)); let bal = +d.balance;
+  const t0 = t, pay = {}, add = (tt, x) => { pay[tt] = (pay[tt] || []).concat(x); };
+  const out = kids.map(k => { const p = ymParse(k.start), s0 = p.y * 12 + p.m, dep = Math.min(k.dep, k.price), dq = ymParse(k.depYm), tD = dq ? dq.y * 12 + dq.m : s0;
+    // Indskuddet er en del af den samlede pris: det trækkes fra opsparingen i den måned, det betales, og resten fordeles på raterne.
+    if (dep && tD >= t0) add(tD, {k: k.name, v: dep, dep: true});
+    for (let i = 0; i < rates; i++) add(s0 + i, {k: k.name, v: (k.price - dep) / rates});
+    return Object.assign({}, k, {dep, s0, tD, depPaid: !!dep && tD < t0, short: 0, shortDep: 0, balAtStart: 0}); });
+  const end = Math.max(...out.map(k => Math.max(k.s0 + rates - 1, k.tD))); let bal = +d.balance;
   for (; t <= end; t++){
     const st = out.find(k => k.s0 === t); if (st) st.balAtStart = Math.round(bal);
-    for (const x of pay[t] || []){ if (bal >= x.v) bal -= x.v; else { out.find(k => k.name === x.k).short += x.v - bal; bal = 0; } }
+    for (const x of pay[t] || []){ if (bal >= x.v) bal -= x.v; else { const kk = out.find(k => k.name === x.k); kk.short += x.v - bal; if (x.dep) kk.shortDep += x.v - bal; bal = 0; } }
     bal += (t <= D.maxT ? (D.dep[t] || 0) : D.last) + (t >= xFrom ? extra : 0);
   }
-  out.forEach(k => { k.short = Math.round(k.short); });
+  out.forEach(k => { k.short = Math.round(k.short); k.shortDep = Math.round(k.shortDep); });
   return {kids: out, rates, t0, total: out.reduce((s2, k) => s2 + k.short, 0), monthly: D.last, end};
 }
 function efsExtra(xFrom){ const base = efsSim(); if (!base || !base.total) return 0; let lo = 0, hi = 20000; if (efsSim(hi, xFrom).total > 0) return null;
@@ -1288,9 +1293,10 @@ function efsCard(b){
   const head = (badge) => `<h2 style="display:flex;gap:8px;align-items:center"><span style="flex:1">Efterskole – 10. klasse ${badge}</span><button class="btn small ghost" data-act="efsEdit">Ret</button></h2>`;
   if (!sim) return `<div class="card">${head('<span class="badge warn stb">⚠ saldo mangler</span>')}<p style="margin:0 0 10px">Skriv saldoen på efterskoleopsparingen i dag, så regner appen ud, hvor meget der er sparet op, når ${kids.map(k => esc(k.name) + ' starter (' + ymLabel(k.start) + ')').join(' og ')}, og hvad der evt. skal betales over budgettet i skoleåret.</p><button class="btn small primary" data-act="efsEdit">Skriv saldo</button></div>`;
   const ny = String(now.getFullYear() + 1), yA = S.years[ny] ? ny : String(now.getFullYear()), x = sim.total ? efsExtra(+yA === now.getFullYear() ? now.getFullYear() * 12 + now.getMonth() : +yA * 12) : 0;
-  const rows = sim.kids.map(k => { const perRate = Math.round(k.price / sim.rates), cov = k.price - k.short;
-    return `<div class="idea" style="padding:9px 0"><div style="display:flex;gap:10px;align-items:baseline;flex-wrap:wrap"><b style="flex:1;min-width:160px">🎒 ${esc(k.name)} · ${ymLabel(k.start)}</b><span class="num" style="white-space:nowrap">${kr(k.price)} <span class="muted" style="font-size:12px">· ${sim.rates} rater à ${kr(perRate)}</span></span></div>
-      <div style="font-size:13.5px;margin-top:3px">${k.short ? `Opsparingen dækker ca. <b>${kr(cov)}</b> (${Math.round(cov / k.price * 100)} %). Resten, <b>${kr(k.short)}</b>, svarer til ca. <b>${kr(Math.ceil(k.short / sim.rates / 50) * 50)}/md</b> over budgettet i skoleåret.` : `<span class="st-good">✓ Dækket af opsparingen</span> <span class="muted">– ca. ${kr(k.balAtStart)} på kontoen ved start</span>`}</div></div>`; }).join('');
+  const rows = sim.kids.map(k => { const perRate = Math.round((k.price - k.dep) / sim.rates), cov = k.price - k.short, sR = k.short - k.shortDep;
+    return `<div class="idea" style="padding:9px 0"><div style="display:flex;gap:10px;align-items:baseline;flex-wrap:wrap"><b style="flex:1;min-width:160px">🎒 ${esc(k.name)} · ${ymLabel(k.start)}</b><span class="num" style="white-space:nowrap">${kr(k.price)} <span class="muted" style="font-size:12px">· ${k.dep ? 'indskud ' + kr(k.dep) + ' + ' : ''}${sim.rates} rater à ${kr(perRate)}</span></span></div>
+      ${k.dep ? `<div class="muted" style="font-size:12.5px;margin-top:2px">Indskud ${kr(k.dep)} ${k.depPaid ? 'er betalt (' + ymLabel(k.depYm) + ') og trukket fra saldoen' : 'trækkes fra opsparingen i ' + ymLabel(ymStr(Math.floor(k.tD / 12), k.tD % 12))} – det indgår i den samlede pris.</div>` : ''}
+      <div style="font-size:13.5px;margin-top:3px">${k.short ? `Opsparingen dækker ca. <b>${kr(cov)}</b> (${Math.round(cov / k.price * 100)} %). Resten, <b>${kr(k.short)}</b>, ${!k.shortDep ? `svarer til ca. <b>${kr(Math.ceil(sR / sim.rates / 50) * 50)}/md</b> over budgettet i skoleåret.` : !sR ? `er en del af indskuddet og betales over budgettet i ${ymLabel(ymStr(Math.floor(k.tD / 12), k.tD % 12))}.` : `fordeler sig sådan: ${kr(k.shortDep)} af indskuddet betales over budgettet i ${ymLabel(ymStr(Math.floor(k.tD / 12), k.tD % 12))}, og ${kr(sR)} svarer til ca. <b>${kr(Math.ceil(sR / sim.rates / 50) * 50)}/md</b> i skoleåret.`}` : `<span class="st-good">✓ Dækket af opsparingen</span> <span class="muted">– ca. ${kr(k.balAtStart)} på kontoen ved start</span>`}</div></div>`; }).join('');
   return `<div class="card" id="efsCard">${head(sim.total ? `<span class="badge warn stb">⚠ mangler ${kr(sim.total)}</span>` : '<span class="badge good stb">✓ Dækket</span>')}
     <p class="muted" style="margin:0 0 4px;font-size:13px">Saldo ${kr(+d.balance)} pr. ${esc(dkDate(d.asOf))} · indbetaling ${kr(sim.monthly)}/md til ${esc(line.l.name.replace(/^overført til\s*/i, ''))} · pris pr. elev efter statsstøtte</p>
     ${rows}
@@ -1303,11 +1309,14 @@ function efsModal(){
   openModal(`<h2>Efterskole – 10. klasse</h2><p class="muted" style="margin:0 0 12px">Saldoen bruges som udgangspunkt, og de månedlige indbetalinger hentes fra budgettet.</p>
     <div class="row2"><label class="field">Saldo på efterskoleopsparingen i dag (kr)<input class="inp num" id="efB" inputmode="decimal" value="${d.balance != null ? fmt(d.balance) : ''}"></label>
     <label class="field">Antal rater i skoleåret<input class="inp num" id="efR" inputmode="numeric" value="${esc(d.rates || EFS_RATES)}"></label></div>
-    ${kids.map((k, i) => { const p = ymParse(k.start); return `<h4 style="margin:14px 0 6px">${esc(k.name)}</h4><div class="row3" data-ek="${esc(k.name)}"><label class="field">Start<select class="inp" data-k="m">${MONL.map((m, j) => `<option value="${j}" ${p.m === j ? 'selected' : ''}>${m}</option>`).join('')}</select></label><label class="field">År<input class="inp num" data-k="y" inputmode="numeric" value="${p.y}"></label><label class="field">Pris efter støtte (kr)<input class="inp num" data-k="p" inputmode="decimal" value="${fmt(k.price)}"></label></div>`; }).join('')}
+    ${kids.map((k, i) => { const p = ymParse(k.start), dq = ymParse(k.depYm); return `<h4 style="margin:14px 0 6px">${esc(k.name)}</h4><div class="row3" data-ek="${esc(k.name)}"><label class="field">Start<select class="inp" data-k="m">${MONL.map((m, j) => `<option value="${j}" ${p.m === j ? 'selected' : ''}>${m}</option>`).join('')}</select></label><label class="field">År<input class="inp num" data-k="y" inputmode="numeric" value="${p.y}"></label><label class="field">Pris efter støtte (kr)<input class="inp num" data-k="p" inputmode="decimal" value="${fmt(k.price)}"></label></div>
+      <div class="row3" data-ed="${esc(k.name)}"><label class="field">Indskud (kr)<input class="inp num" data-k="dv" inputmode="decimal" placeholder="0" value="${k.dep ? fmt(k.dep) : ''}"></label><label class="field">Betales<select class="inp" data-k="dm">${MONL.map((m, j) => `<option value="${j}" ${(dq ? dq.m : p.m) === j ? 'selected' : ''}>${m}</option>`).join('')}</select></label><label class="field">År<input class="inp num" data-k="dy" inputmode="numeric" value="${dq ? dq.y : p.y - 1}"></label></div>`; }).join('')}
+    <p class="muted" style="font-size:12.5px;margin:10px 0 0">Indskuddet er en del af prisen: det trækkes fra opsparingen, når det betales, og resten fordeles på raterne. Er det allerede betalt, så skriv saldoen efter indskuddet.</p>
     <p class="muted" style="font-size:12.5px;margin:10px 0 0">Typisk 70.000–110.000 kr for et skoleår efter statsstøtte – afhænger af skolen og jeres indkomst.</p>
     <div class="acts"><span class="sp"></span><button class="btn" data-act="close">Annuller</button><button class="btn primary" data-act="efGo">Gem</button></div>`, sheet => {
-    MODAL_ACTS = { efGo(){ const nd = {balance: $('#efB').value.trim() === '' ? null : parseNum($('#efB').value), asOf: todayStr(), rates: Math.max(1, parseInt($('#efR').value) || EFS_RATES), price: {}, start: {}};
+    MODAL_ACTS = { efGo(){ const nd = {balance: $('#efB').value.trim() === '' ? null : parseNum($('#efB').value), asOf: todayStr(), rates: Math.max(1, parseInt($('#efR').value) || EFS_RATES), price: {}, start: {}, dep: {}};
       $$('[data-ek]', sheet).forEach(r => { const g = k => r.querySelector(`[data-k="${k}"]`).value; nd.price[r.dataset.ek] = parseNum(g('p')) || EFS_PRICE; nd.start[r.dataset.ek] = ymStr(parseInt(g('y')) || new Date().getFullYear(), +g('m')); });
+      $$('[data-ed]', sheet).forEach(r => { const g = k => r.querySelector(`[data-k="${k}"]`).value, v = parseNum(g('dv')) || 0; if (v > 0) nd.dep[r.dataset.ed] = {v, ym: ymStr(parseInt(g('dy')) || new Date().getFullYear(), +g('dm'))}; });
       S.hh = Object.assign({}, S.hh, {efterskole: nd}); saveHH(); closeModal(); render(); toast('Efterskoleplanen er gemt'); } };
   });
 }

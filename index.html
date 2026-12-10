@@ -1858,7 +1858,7 @@ const RISKS = [
   {k: 'retshjaelp', t: 'Retshjælp', re: /retshjælp/i, ok: true, tip: 'Retshjælp følger gratis med i pakkerne og udbetales kun fra én – normalt ikke dobbelt.'}
 ];
 const COVER_PRESETS = [['Sygeforsikring “danmark”', ['rejse', 'sundhed']], ['Kreditkort med rejseforsikring', ['rejse', 'afbestil']], ['Sundhedsforsikring via arbejde/pension', ['sundhed', 'kritisk']], ['FDM-medlemskab', ['vejhjaelp']], ['Fagforening', ['ulykke']]];
-const coverData = () => Object.assign({ovr: {}, extra: []}, S.ins.cover || {});
+const coverData = () => Object.assign({ovr: {}, extra: [], ok: {}}, S.ins.cover || {});
 function coverSources(b){
   const out = [], cd = coverData();
   for (const {l} of insLines(b)){ if (!sum(l.amounts) || viaOf(l) === 'bank') continue; const m = (S.ins.lines || {})[l.id] || {};
@@ -1871,11 +1871,13 @@ function coverSources(b){
 function coverCard(b){
   const src = coverSources(b); if (!src.length) return '';
   const rows = RISKS.map(r => { const hit = src.filter(s2 => s2.risks.includes(r.k)); const nonCar = hit.filter(s2 => !s2.car);
-    const dbl = !r.ok && (r.per ? hit.some(s2 => s2.car) && nonCar.length >= 1 : hit.length >= 2); return {r, hit, dbl}; });
+    const dbl0 = !r.ok && (r.per ? hit.some(s2 => s2.car) && nonCar.length >= 1 : hit.length >= 2), okd = dbl0 && (coverData().ok || {})[r.k]; return {r, hit, dbl: dbl0 && !okd, okd}; });
   const nD = rows.filter(x => x.dbl).length;
-  const row = ({r, hit, dbl}) => `<div class="idea" style="padding:8px 0;display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap"><span aria-hidden="true" style="width:20px">${dbl ? '⚠' : hit.length ? '✓' : '–'}</span><div style="flex:1;min-width:200px"><b>${esc(r.t)}</b>
+  const row = ({r, hit, dbl, okd}) => `<div class="idea" style="padding:8px 0;display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap"><span aria-hidden="true" style="width:20px">${dbl ? '⚠' : okd ? '✅' : hit.length ? '✓' : '–'}</span><div style="flex:1;min-width:200px"><b>${esc(r.t)}</b>
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">${hit.length ? hit.map(s2 => `<span class="flag ${dbl ? 'up' : ''}">${esc(s2.name)}${s2.typ ? ' *' : ''}</span>`).join('') : '<span class="muted" style="font-size:12.5px">Ikke fundet i jeres policer</span>'}</div>
-    ${dbl || (r.ok && hit.length > 1) ? `<div class="muted" style="font-size:12.5px;margin-top:4px">${esc(r.tip)}</div>` : ''}</div></div>`;
+    ${dbl || (r.ok && hit.length > 1) ? `<div class="muted" style="font-size:12.5px;margin-top:4px">${esc(r.tip)}</div>` : ''}
+    ${dbl ? `<button class="btn small ghost" data-act="coverOk" data-k="${r.k}" style="margin-top:4px">Afklaret – ikke dobbelt</button>` : ''}
+    ${okd ? `<div class="st-good" style="font-size:12.5px;margin-top:4px">✓ Afklaret${okd.note ? ': ' + esc(okd.note) : ''} <button class="btn small ghost" data-act="coverOk" data-k="${r.k}" data-v="0">Fortryd</button></div>` : ''}</div></div>`;
   return `<div class="card" id="coverCard"><h2 style="display:flex;gap:8px;align-items:center"><span style="flex:1">Dækningsoverblik <span class="hint">mulig dobbeltdækning</span></span><button class="btn small" data-act="coverEdit">Ret dækninger</button></h2>
     ${nD ? `<div class="banner warn"><b>${nD} ${nD > 1 ? 'risici' : 'risiko'} er dækket flere steder</b> – tjek om I betaler dobbelt. Bankforsikringer er ikke med.</div>` : '<p class="muted" style="margin:0 0 6px">Ingen tegn på dobbeltdækning ud fra det, appen kender. Bankforsikringer er ikke med.</p>'}
     ${rows.filter(x => x.dbl).map(row).join('')}
@@ -3178,6 +3180,7 @@ const ACTS = {
   useNoteEnd(t){ const hit = findLineIn(B(), t.dataset.l); if (!hit) return; hit.l.endDate = t.dataset.v; applyEndToYear(B(), hit.l); propagateEnd(hit.l); saveYear(); render(); toast('Slutdato sat: ' + ymLabel(t.dataset.v)); },
   childEnd(t){ const hit = findLineIn(B(), t.dataset.l); if (!hit) return; hit.l.endDate = t.dataset.v; applyEndToYear(B(), hit.l); propagateEnd(hit.l); saveYear(); render(); toast(hit.l.name + ' slutter efter ' + ymLabel(t.dataset.v) + ' – ret i posten, hvis datoen ikke passer'); },
   bufferEdit(){ bufferModal(); }, coverEdit(){ coverModal(); },
+  coverOk(t){ const k = t.dataset.k, off = t.dataset.v === '0'; const note = off ? '' : (prompt('Kort note (valgfri), fx hvorfor det ikke er dobbelt:') || ''); const cd = coverData(); cd.ok = Object.assign({}, cd.ok); if (off) delete cd.ok[k]; else cd.ok[k] = {note: note.trim(), date: todayStr()}; S.ins = Object.assign({}, S.ins, {cover: cd}); saveIns(); render(); },
   taxLoan(t){ taxModal('loan', t.dataset.y, t.dataset.l); }, taxCommute(t){ taxModal('commute', t.dataset.y, t.dataset.p); }, taxOther(t){ taxModal('other', t.dataset.y); }, taxParams(){ taxModal('params', taxYear()); },
   taxFree(t){ saveTax(td => { td.noInterest = Object.assign({}, td.noInterest); if (t.dataset.v === '0') delete td.noInterest[t.dataset.l]; else td.noInterest[t.dataset.l] = true; }); render(); },
   taxLater(t){ const k = t.dataset.k; saveTax(td => { const ty = taxYearData(td, t.dataset.y); if (t.dataset.v === '1') ty[k] = true; else delete ty[k]; }); render(); },

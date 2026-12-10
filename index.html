@@ -307,6 +307,10 @@ table.g th.rch{color:var(--good-ink)}
 table.g td.rcc{background:color-mix(in srgb,var(--good) 5%,transparent)}
 .cell.dev{box-shadow:inset 3px 0 0 var(--warn)}
 .tl-s{display:none}
+.paprow{display:flex;gap:6px 10px;align-items:center;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--line)}
+.paprow:first-of-type{border-top:0}
+.paprow .pn{flex:1;min-width:180px}
+.paprow .ps{white-space:nowrap}
 .grcols{display:flex;align-items:flex-end;gap:4px;height:190px;padding:8px 0 0;border-bottom:1px solid var(--ink-3)}
 .grcol{flex:1;min-width:0;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:stretch;border:0;background:transparent;padding:0 1px;cursor:pointer;border-radius:6px 6px 0 0}
 .grcol:hover{background:var(--surface-2)}
@@ -419,7 +423,7 @@ function recommendedHtml(){
 }
 
 /* ---------- state ---------- */
-const S = { f:{q:'', cat:'', kind:'', m:new Date().getMonth()}, qsel:null, years:{}, year:null, ins:{lines:{}}, hh:{}, quotes:{}, sv:{items:{}}, db:null, dbState:'loading', tab:'oversigt', ai:null, aiBusy:false, dl:null, sample:null, assets:null, docs:{lines:{}}, goals:{items:{}}, rules:{map:{}}, insrev:{}, review:{}, chg:{months:{}}, finds:{items:{}}, loans:{lines:{}}, pantry:null, grM:null, loaded:{} };
+const S = { f:{q:'', cat:'', kind:'', m:new Date().getMonth()}, qsel:null, years:{}, year:null, ins:{lines:{}}, hh:{}, quotes:{}, sv:{items:{}}, db:null, dbState:'loading', tab:'oversigt', ai:null, aiBusy:false, dl:null, sample:null, assets:null, docs:{lines:{}}, goals:{items:{}}, rules:{map:{}}, insrev:{}, review:{}, chg:{months:{}}, finds:{items:{}}, loans:{lines:{}}, pantry:null, grM:null, papers:{read:{}, propTax:{}}, wealth:{snaps:{}}, loaded:{} };
 const B = () => S.years[S.year];
 
 /* ---------- calc ---------- */
@@ -528,6 +532,7 @@ const saveReview = () => queueSave('insurance/review', () => S.review, 300);
 const saveChg = () => queueSave('settings/charging', () => S.chg, 400);
 const saveFinds = () => queueSave('settings/pricefinds', () => S.finds, 400);
 const saveLoans = () => queueSave('settings/loans', () => S.loans, 400);
+const saveWealth = () => queueSave('settings/wealth', () => S.wealth, 400);
 async function delYearDoc(y){ if (!S.db) return; try { await S.db.collection('budgets').doc(String(y)).delete(); } catch (e){} }
 async function saveQuote(q){ if (!S.db) return; setSync('Gemmer…'); try { await S.db.collection('quotes').doc(q.id).set(clone(q)); setSync('Gemt ✓'); } catch(e){ setSync('Kunne ikke gemme', true); } }
 async function delQuote(id){ if (!S.db) return; try { await S.db.collection('quotes').doc(id).delete(); } catch(e){} }
@@ -573,6 +578,8 @@ async function initDb(){
   sub('settings/charging', 'chg', {months:{}});
   sub('settings/pricefinds', 'finds', {items:{}});
   sub('settings/loans', 'loans', {lines:{}});
+  sub('settings/papers', 'papers', {read:{}, propTax:{}}); // skrives af Claudes dokumentlæsning
+  sub('settings/wealth', 'wealth', {snaps:{}});
   sub('spisekammeret/forbrug', 'pantry', null); // skrives af Spisekammeret – kun til visning, aldrig i beregninger
   db.collection('quotes').onSnapshot(snap => {
     const q = {}; snap.docs.forEach(d => q[d.id] = d.data());
@@ -680,7 +687,7 @@ function vOverview(){
     ${tile('Afstemt', rc + '/12 mdr.', rc ? 'afvigelse ift. budget ' + (devRes >= 0 ? '+' : '') + kr(devRes) : '<a href="#afstem">Afstem første måned</a>')}
     ${tile('Månedlig overførsel', kr(needM), 'behov · I overfører ' + kr(avgInc))}
   </div>`;
-  const yeH = yearEndCard(); h += draftBanner(b) + adviceHtml(b) + remindersHtml(b, !!yeH) + yeH + totalCard(b, c) + bufferCard(b, c) + transfersCard(b) + goalsHtml(b) + endingCard(b) + childCard(b) + efsCard(b);
+  const yeH = yearEndCard(); h += draftBanner(b) + adviceHtml(b) + remindersHtml(b, !!yeH) + yeH + totalCard(b, c) + bufferCard(b, c) + transfersCard(b) + goalsHtml(b) + endingCard(b) + childCard(b) + efsCard(b) + papersCard();
   h += `<div class="grid2">
     <div class="card"><h2>Saldo ultimo måned <span class="hint">budgetkontoen efter alle betalinger</span></h2>${saldoSummary(b, c)}<div class="chart" id="chSaldo"></div></div>
     <div class="card"><h2>Indtægter og udgifter pr. måned</h2><div class="legend"><span><i style="background:var(--s1)"></i>Indtægter</span><span><i style="background:var(--s2)"></i>Udgifter</span></div><div class="chart" id="chIE"></div></div>
@@ -1964,12 +1971,18 @@ function docsHtml(lid){
   return `<div class="box" id="docbox-${lid}"><h4>Dokumenter</h4>${list.map((d, i) => `<div class="docrow"><span aria-hidden="true">${/pdf/.test(d.type) ? '📄' : /image/.test(d.type) ? '🖼' : '📎'}</span>${S.assets && S.assets.resolve ? `<a href="#" data-act="openDoc" data-l="${lid}" data-i="${i}">${esc(d.name)}</a>` : `<a href="/_blob/${esc(d.id)}" target="_blank" rel="noopener">${esc(d.name)}</a>`}<span class="muted" style="font-size:12px;flex:1">${d.size ? Math.max(1, Math.round(d.size / 1024)) + ' KB · ' : ''}${esc(d.date || '')}${docReadTag(lid, d)}</span>${S.assets ? `<button class="btn ghost small danger" data-act="delDoc" data-l="${lid}" data-i="${i}">Slet</button>` : ''}</div>`).join('') || '<p class="muted" style="margin:0 0 6px;font-size:13px">Ingen dokumenter endnu – fx police, kontrakt eller kvittering.</p>'}
     ${S.assets ? `<label class="btn small" style="margin-top:4px">📎 Vedhæft fil<input type="file" class="sr" data-docup="${lid}" accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.csv,.txt,.json,.md"></label>` : '<p class="muted" style="font-size:12.5px;margin:0">Dokumenter kan kun vedhæftes af ejeren af appen.</p>'}</div>`;
 }
+// Dato, hvis Claude har læst dokumentet – opgaverne fører hver deres liste.
+function docRead(lid, d){ const id = d && d.id; if (!id) return null;
+  const p = ((S.papers || {}).read || {})[id]; if (p) return typeof p === 'string' ? p : p.date || '1';
+  const t = (taxData().docRead || {})[id]; if (t) return t;
+  const im = ((S.ins.lines || {})[lid] || {}).docRead; if (im && im[id]) return im[id];
+  const lm = (((S.loans || {}).lines || {})[lid] || {}).docRead; if (lm && lm[id]) return lm[id];
+  return null; }
+function paperTarget(lid){ lid = String(lid); return /^(skat|pension|ejendomsskat)-\d{4}$/.test(lid) || !!(S.ins.lines || {})[lid] || insLines(B()).some(x => x.l.id === lid) || mortgageLines(remBudget()).some(x => x.l.id === lid); }
 function docReadTag(lid, d){
-  if (String(lid).startsWith('skat-')){ const rd = (taxData().docRead || {})[d.id]; return rd ? ` · <span class="st-good">✓ læst af Claude ${esc(dkDate(rd))}</span>` : String(d.id).startsWith('gh:') ? ' · <span>⏳ læses af Claude den 3.</span>' : ' · <span>kun på denne enhed – slå GitHub-synk til</span>'; }
-  const m = (S.ins.lines || {})[lid]; if (!m && !insLines(B()).some(x => x.l.id === lid)) return '';
-  const rd = m && m.docRead && m.docRead[d.id];
-  if (rd) return ` · <span class="st-good">✓ læst af Claude ${esc(dkDate(rd))}</span>`;
-  return String(d.id).startsWith('gh:') ? ' · <span>⏳ læses af Claude den 3. – eller skriv “læs mine policer”</span>' : ' · <span>kun gemt på denne enhed – slå GitHub-synk til, så Claude kan læse den</span>';
+  if (!paperTarget(lid)) return '';
+  const rd = docRead(lid, d); if (rd) return ` · <span class="st-good">✓ læst af Claude${/^\d{4}-\d{2}-\d{2}$/.test(rd) ? ' ' + esc(dkDate(rd)) : ''}</span>`;
+  return String(d.id).startsWith('gh:') ? ' · <span>⏳ venter på Claude – læses senest den 26. eller tryk “Bed Claude læse nu” under Dokumenter</span>' : ' · <span>kun gemt på denne enhed – slå GitHub-synk til, så Claude kan læse den</span>';
 }
 const refreshDocs = lid => { const el = $('#docbox-' + lid); if (el) el.outerHTML = docsHtml(lid); };
 async function uploadDoc(lid, file){
@@ -2162,7 +2175,8 @@ function reminderItems(b){
   { const sm = chgSummary(), st = chgStreak(); if (sm && sm.diff <= chgP().threshold && st >= 6) items.push(['⚡', `${sm.bestName} har været billigere end ${chgP().provider} ${st} måneder i træk – overvej at skifte ladeaftale`, 'href', '#el']); }
   try { taxReminders().forEach(x => items.push(x)); } catch (e){}
   try { const ls = loanState(); if (ls.miss.length && !ls.ck.date) items.push(['🏡', 'Udfyld realkreditlånets type, rente og restgæld (eller upload årsoversigten), så Claude kan tjekke omlægning', 'href', '#besparelser']); if (ls.act) items.push(['🏠', `Claude foreslår at undersøge en omlægning af realkreditlånet – se Realkredit-tjek`, 'href', '#besparelser']); } catch (e){}
-  try { const ld = loanDocDue(); if (ld) items.push(['📑', `Upload årsoversigten for ${ld.prev} fra ${/totalkredit/i.test(ld.l.name) ? 'Totalkredit' : 'realkreditinstituttet'} (kommer omkring 10. januar) – Claude læser renter og restgæld til skatten og realkredit-tjekket`, 'act', 'goLoanDocs']); } catch (e){}
+  try { papersDue().filter(r => !r.noRem).forEach(r => items.push([r.low ? '📄' : '📑', r.rem, 'act', 'goPapers'])); } catch (e){}
+  try { const n = new Date(), Y = n.getFullYear(); if (n >= new Date(Y, 0, 15) && n <= new Date(Y, 2, 31, 23, 59) && !wealthSnaps().some(x => x.date >= Y + '-01-01')) items.push(['📈', `Lav årets formuestatus for ${Y} – restgæld og saldoer pr. 1. januar`, 'act', 'goWealth']); } catch (e){}
   try { endingSoon(remBudget()).forEach(x => { const amt = Math.round(monthlyEq(x.l)), nm = x.e.m === 11 ? {y: x.e.y + 1, m: 0} : {y: x.e.y, m: x.e.m + 1};
     items.push(['💸', x.set ? `${x.l.name}: sidste betaling ${MONL[x.e.m]} ${x.e.y}${amt ? ` – frigør ca. ${kr(amt)}/md fra ${MONL[nm.m]}` : ''}. Læg en plan for pengene` : `${x.l.name} slutter måske ${MONL[x.e.m]} ${x.e.y} (ifølge noten) – bekræft slutdatoen`, 'act', 'goEnd']); }); } catch (e){}
   try { if (efsKids().length && efsLine(b) && !efsSim() && efsCard(b)) items.push(['🎒', 'Skriv saldoen på efterskoleopsparingen, så regner appen efterskoleplanen ud', 'act', 'efsEdit']); } catch (e){}
@@ -2172,7 +2186,7 @@ function reminderItems(b){
   if (nx && nx.linked){ const p2 = pendingFromPrev(String(+b.year + 1)).length; if (p2) items.push(['🔄', `${p2} ændring${p2 > 1 ? 'er' : ''} i år venter på at komme med i ${+b.year + 1}`, 'year', String(+b.year + 1)]); }
   return items;
 }
-const REM_LOW = ['🧹', '📋', '🔌', '🔄', '🎒', '🏡'];
+const REM_LOW = ['🧹', '📋', '🔌', '🔄', '🎒', '🏡', '📄', '📈'];
 function remindersHtml(b, yeShown){
   const all = reminderItems(b).filter(x => !(yeShown && x[3] === 'goYE')); if (!all.length) return '';
   const hi = all.filter(x => !REM_LOW.includes(x[0])), lo = all.filter(x => REM_LOW.includes(x[0])), items = hi.concat(lo), show = Math.max(4, hi.length), more = items.length - show, row = remRow;
@@ -2680,6 +2694,102 @@ function vGroceries(){
   </div>
   <p class="muted" style="font-size:12.5px">Kun til orientering. Tallene overføres ugentligt fra Spisekammeret; “Højtider og fester” er køb, der er markeret med en anledning.${d.updatedAt && !isNaN(new Date(d.updatedAt)) ? ' · Opdateret ' + new Date(d.updatedAt).toLocaleDateString('da-DK', {day: 'numeric', month: 'long', year: 'numeric'}) : ''}</p>`;
 }
+/* ---------- DOKUMENTKALENDER ----------
+   De papirer, der kommer hvert år. Uploades de, læser Claude dem (planlagt den 26. – eller med “Bed Claude læse nu”). */
+const CLAUDE_URL = 'https://claude.ai/code/session_014S63pUWyaUmYRsfBm6LEEL'; // samtalen, hvor de planlagte opgaver kører
+const isoD = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+const dShort = d => d.getDate() + '. ' + MONL[d.getMonth()].slice(0, 3);
+function papersFor(Y){
+  const now = new Date(), docsOf = k => (S.docs.lines || {})[k] || [], since = (k, ds) => docsOf(k).filter(d => String(d.date || '') >= ds), rows = [];
+  const add = o => { o.present = o.docs.length > 0 || !!o.done; o.unread = o.docs.filter(d => String(d.id).startsWith('gh:') && !docRead(o.lid, d)).length; o.read = o.present && !o.unread;
+    o.due = !o.present && now >= o.from && now <= o.to; o.missed = !o.present && now > o.to; rows.push(o); };
+  const ml = (mortgageLines(remBudget())[0] || {}).l;
+  if (ml) add({k: 'loan', ic: '🏡', lid: ml.id, name: `Årsoversigt ${Y - 1} fra ${/totalkredit/i.test(ml.name) ? 'Totalkredit' : 'realkreditinstituttet'}`, why: 'renter til skatten, restgæld og realkredit-tjek', rem: `Upload årsoversigten for ${Y - 1} fra ${/totalkredit/i.test(ml.name) ? 'Totalkredit' : 'realkreditinstituttet'} (kommer omkring 10. januar) – Claude læser renter og restgæld til skatten og realkredit-tjekket`, exp: new Date(Y, 0, 10), from: new Date(Y, 0, 10), to: new Date(Y, 3, 30, 23, 59), docs: since(ml.id, Y + '-01-01')});
+  add({k: 'prop', ic: '🏘', lid: 'ejendomsskat-' + Y, name: `Ejendomsskattebillet ${Y}`, why: 'Claude tjekker beløbet mod budgettet', rem: `Upload ejendomsskattebilletten for ${Y} (findes på borger.dk/kommunen eller i e-Boks) – Claude tjekker beløbet mod budgettet`, exp: new Date(Y, 0, 5), from: new Date(Y, 0, 15), to: new Date(Y, 3, 30, 23, 59), docs: docsOf('ejendomsskat-' + Y)});
+  add({k: 'pens', ic: '🧓', lid: 'pension-' + Y, name: `Pensionsoversigt ${Y} (PensionsInfo)`, why: 'opsparing og dækninger mod jeres forsikringer', rem: `Hent pensionsoversigten for jer begge på pensionsinfo.dk og upload den – Claude tjekker opsparing og dækninger`, exp: new Date(Y, 2, 1), from: new Date(Y, 2, 15), to: new Date(Y, 5, 30, 23, 59), docs: docsOf('pension-' + Y)});
+  const ty = taxData().years[Y - 1] || {}, tn = taxData().years[Y + 1] || {};
+  add({k: 'aars', ic: '🏛', lid: 'skat-' + (Y - 1), name: `Årsopgørelse ${Y - 1}`, why: 'renter, fradrag og rest-/overskat', exp: new Date(Y, 2, 16), from: new Date(Y, 2, 20), to: new Date(Y, 4, 31, 23, 59), docs: since('skat-' + (Y - 1), Y + '-03-01'), done: (ty.check || {}).aars, noRem: true});
+  add({k: 'forsk', ic: '🏛', lid: 'skat-' + (Y + 1), name: `Forskudsopgørelse ${Y + 1}`, why: 'tjek renter og fradrag for næste år', exp: new Date(Y, 10, 20), from: new Date(Y, 10, 22), to: new Date(Y, 11, 31, 23, 59), docs: since('skat-' + (Y + 1), Y + '-11-01'), done: (tn.check || {}).gemt, noRem: true});
+  try { insLines(remBudget()).forEach(({l}) => { const m = (S.ins.lines || {})[l.id]; if (!m || !m.renewal || !sum(l.amounts) || viaOf(l) !== 'selskab') return;
+    const rd = new Date(Y, +m.renewal - 1, 1), D = 864e5;
+    add({k: 'pol', ic: '📄', lid: l.id, name: l.name, why: `fornyes 1. ${MONL[+m.renewal - 1]}`, rem: `Upload den nye police for ${l.name} (fornyes 1. ${MONL[+m.renewal - 1]}) – Claude tjekker pris og dækning`, low: true, exp: new Date(rd - 30 * D), from: new Date(rd - 30 * D), to: new Date(+rd + 30 * D), docs: docsOf(l.id).filter(d => String(d.date || '') >= isoD(new Date(rd - 75 * D)))}); }); } catch (e){}
+  return rows.sort((a, b) => a.exp - b.exp);
+}
+function papersDue(){ const Y = new Date().getFullYear(); return papersFor(Y).concat(papersFor(Y + 1).filter(r => r.k === 'pol')).filter(r => r.due); }
+function paperStatus(r){
+  if (r.present && r.unread) return '<span class="badge">⏳ venter på Claude</span>';
+  if (r.present) return `<span class="badge good">✓ ${r.docs.length ? 'læst' : 'tjekket'}</span>`;
+  if (r.due) return '<span class="badge warn">⚠ upload</span>';
+  if (r.missed) return '<span class="muted" style="font-size:12.5px">ikke uploadet</span>';
+  return `<span class="muted" style="font-size:12.5px">kommer ca. ${dShort(r.exp)}</span>`;
+}
+function paperRow(r){
+  const pt = r.k === 'prop' ? ((S.papers || {}).propTax || {})[r.lid.slice(-4)] : null;
+  const det = pt && (pt.note || pt.total) ? `<div style="font-size:12.5px;margin-top:2px">${pt.total ? '<b>' + kr(+pt.total) + '/år</b> ' : ''}${esc(pt.note || '')}</div>` : r.k === 'pens' && r.read && (S.papers || {}).pension ? '<div style="font-size:12.5px;margin-top:2px">Se Forsikringer → Pension og dækninger</div>' : '';
+  const up = S.assets && !r.present && (r.due || /loan|prop|pens/.test(r.k)) ? `<label class="btn small${r.due ? ' primary' : ''}">📎 Upload<input type="file" class="sr" data-docup="${esc(r.lid)}" accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.txt"></label>` : '';
+  return `<div class="paprow"><span aria-hidden="true">${r.ic}</span><span class="pn"><b>${esc(r.name)}</b><span class="muted" style="font-size:12.5px"> · ${esc(r.why)}${r.docs.length ? ' · ' + r.docs.length + ' fil' + (r.docs.length > 1 ? 'er' : '') : ''}</span>${det}</span><span class="ps">${paperStatus(r)}</span>${up}</div>`;
+}
+function papersCard(){
+  const Y = new Date().getFullYear(), rows = papersFor(Y), main = rows.filter(r => r.k !== 'pol'), pol = rows.filter(r => r.k === 'pol');
+  const due = papersDue(), unread = rows.filter(r => r.unread).length, polDue = pol.filter(r => r.due).length;
+  return `<div class="card" id="paperCard" ${!due.length && !unread ? 'data-done="1"' : ''}><h2>Dokumenter ${Y} ${unread && !due.length ? `<span class="badge stb">⏳ ${unread} venter på Claude</span>` : stBadge(due.length, 'skal uploades', 'Alt på plads')}</h2>
+    <p class="muted" style="margin:0 0 6px;font-size:13px">Papirer, der kommer hvert år. Upload dem her, så læser Claude dem og lægger tallene de rigtige steder (skat, realkredit, forsikringer) – I godkender ændringer i budgettet.</p>
+    ${main.map(paperRow).join('')}
+    ${pol.length ? `<details class="fold" ${polDue ? 'open' : ''} style="margin-top:6px"><summary>Forsikringspolicer ved fornyelse (${pol.length})${polDue ? ` <span class="badge warn">${polDue} skal uploades</span>` : ''}</summary>${pol.map(paperRow).join('')}</details>` : ''}
+    ${!S.assets ? '<p class="muted" style="font-size:12.5px;margin:8px 0 0">Slå GitHub-synk til for at uploade, så Claude kan læse dokumenterne.</p>' : ''}
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px"><button class="btn small${unread ? ' primary' : ''}" data-act="readNow">📖 Bed Claude læse nu</button><span class="muted" style="font-size:12.5px">Ellers læser Claude nye dokumenter den 26. hver måned.</span></div></div>`;
+}
+
+/* ---------- PENSION ---------- */
+function pensionCard(){
+  const Y = new Date().getFullYear(), p = (S.papers || {}).pension, k = 'pension-' + Y;
+  return `<div class="card" id="penCard"><h2>Pension og dækninger ${p && p.date ? `<span class="hint">gennemgået ${esc(dkDate(p.date))}</span>` : ''}</h2>
+    <p class="muted" style="margin:0 0 8px;font-size:13px">En gang om året: Log ind på <a href="https://www.pensionsinfo.dk" target="_blank" rel="noopener">pensionsinfo.dk</a> med MitID – for jer begge – og hent oversigten som PDF. Upload den her, så gennemgår Claude opsparing og dækninger (tab af erhvervsevne, kritisk sygdom, død og sundhedsordning) og om de overlapper jeres andre forsikringer.</p>
+    ${p && p.text ? `<div class="box" style="margin-bottom:8px"><div class="ai">${md(p.text)}</div>${p.src ? `<p class="muted" style="font-size:12px;margin:6px 0 0">Kilde: ${esc(p.src)}</p>` : ''}</div>` : ''}
+    ${docsHtml(k)}</div>`;
+}
+
+/* ---------- FORMUE OVER TID ---------- */
+function wealthSnaps(){ return Object.entries((S.wealth || {}).snaps || {}).filter(([k]) => /^\d{4}-\d{2}-\d{2}$/.test(k)).sort((a, b) => a[0].localeCompare(b[0]))
+  .map(([date, s2]) => { const A = sum(Object.values(s2.a || {}).map(v => +v || 0)), D = sum(Object.values(s2.d || {}).map(v => +v || 0)); return {date, s: s2, A, D, net: A - D}; }); }
+function wealthAuto(){ // kendte tal fra andre steder i appen
+  const a = {}, d = {}, ef = efsData(); if (ef.balance != null) a['Efterskoleopsparing'] = +ef.balance;
+  const pe = (S.papers || {}).pension; if (pe && +pe.total) a['Pension (PensionsInfo)'] = +pe.total;
+  mortgageLines(remBudget()).forEach(({l}) => { const m = ((S.loans || {}).lines || {})[l.id]; if (m && +m.rest) d[l.name] = +m.rest; });
+  return {a, d}; }
+function wealthCard(){
+  const sn = wealthSnaps(), last = sn[sn.length - 1], prev = sn[sn.length - 2];
+  const head = `<h2 style="display:flex;gap:8px;align-items:center"><span style="flex:1">Formue over tid</span><button class="btn small ${last ? 'ghost' : 'primary'}" data-act="wealthEdit">${last ? '+ Ny status' : 'Lav første status'}</button></h2>`;
+  if (!last) return `<div class="card" id="wealthCard">${head}<p style="margin:0;font-size:13.5px">Skriv en gang om året (fx pr. 1. januar), hvad I ejer, og hvad I skylder – så ser I, om formuen vokser. Restgæld og pension hentes fra årsoversigten og PensionsInfo, når Claude har læst dem.</p></div>`;
+  const ch = prev ? last.net - prev.net : null, show = sn.slice(-10), mx = Math.max(1, ...show.map(x => Math.abs(x.net)));
+  const cols = show.length > 1 ? `<div class="grcols" style="height:150px" role="img" aria-label="Nettoformue pr. status">${show.map(x => `<div class="grcol" style="cursor:default" data-tip="<b>${esc(dkDate(x.date))}</b><br>Aktiver: ${kr(x.A)}<br>Gæld: ${kr(x.D)}<br>Nettoformue: ${kr(x.net)}"><span class="v">${(x.net / 1000).toFixed(0)}K</span><i style="height:${(Math.abs(x.net) / mx * 100).toFixed(1)}%;background:${x.net < 0 ? 'var(--crit)' : 'var(--s1)'};border-radius:4px 4px 0 0"></i></div>`).join('')}</div><div class="grlab">${show.map(x => `<span>${MONL[+x.date.slice(5, 7) - 1].slice(0, 3)} ${x.date.slice(2, 4)}</span>`).join('')}</div>` : '';
+  const list = (o) => Object.entries(o || {}).filter(([, v]) => +v).map(([n, v]) => `<div class="hbar" style="grid-template-columns:1fr auto"><span class="lb">${esc(n)}</span><span class="vl">${kr(+v)}</span></div>`).join('') || '<p class="muted" style="margin:0">–</p>';
+  return `<div class="card" id="wealthCard">${head}
+    <div class="tiles t3">${tile('Nettoformue', `<span class="${last.net < 0 ? 'st-crit' : ''}">${kr(last.net)}</span>`, ch == null ? 'pr. ' + dkDate(last.date) : `${ch >= 0 ? '+' : ''}${kr(ch)} siden ${dkDate(prev.date)}`)}${tile('Det I ejer', kr(last.A), 'pr. ' + dkDate(last.date))}${tile('Gæld', kr(last.D), last.A ? Math.round(last.D / last.A * 100) + ' % af det I ejer' : '')}</div>
+    ${cols}
+    <details class="fold" style="margin-top:10px"><summary>Status ${esc(dkDate(last.date))}</summary><div class="grid2" style="margin-top:8px"><div><h3 style="font-size:14px;margin:0 0 4px">Det I ejer</h3>${list(last.s.a)}</div><div><h3 style="font-size:14px;margin:0 0 4px">Gæld</h3>${list(last.s.d)}</div></div></details></div>`;
+}
+function wealthModal(){
+  const sn = wealthSnaps(), last = sn[sn.length - 1], au = wealthAuto(), b = remBudget();
+  const defA = ['Bolig (anslået handelsværdi)', 'Opsparing', 'Aktionæropsparing', 'Ferieopsparing', 'Efterskoleopsparing', 'Pension (PensionsInfo)', 'Biler (anslået værdi)'];
+  const defD = mortgageLines(b).map(x => x.l.name).concat(allLines(b, (l, c) => c.type === 'loan' && !l.oneOff && sum(l.amounts) > 0).map(x => x.l.name).filter(n => !mortgageLines(b).some(m => m.l.name === n)));
+  const mk = (base, auto, defs) => { const o = Object.assign({}, last ? base : {}); defs.forEach(n => { if (!(n in o)) o[n] = ''; }); Object.entries(auto).forEach(([n, v]) => { o[n] = v; }); return Object.entries(o); };
+  const A = mk(last ? last.s.a : {}, au.a, last ? [] : defA), D = mk(last ? last.s.d : {}, au.d, last ? [] : defD);
+  const row = (side, n, v) => `<div class="wrow" data-side="${side}" style="display:grid;grid-template-columns:1fr 130px 34px;gap:6px;margin-bottom:6px"><input class="inp" data-k="n" value="${esc(n)}" aria-label="Navn"><input class="inp num" data-k="v" inputmode="decimal" placeholder="0" value="${v !== '' && v != null ? fmt(+v) : ''}" aria-label="Beløb"><button class="btn ghost small" data-act="wDel" aria-label="Fjern">✕</button></div>`;
+  openModal(`<h2>Formue – ny status</h2><p class="muted" style="margin:0 0 10px">Skriv saldoer og anslåede værdier på datoen. Tal fra årsoversigten, PensionsInfo og efterskoleplanen er udfyldt, når de findes.</p>
+    <label class="field" style="max-width:220px">Dato<input class="inp" type="date" id="wDate" value="${todayStr()}"></label>
+    <h4 style="margin:12px 0 6px">Det I ejer</h4><div id="wA">${A.map(([n, v]) => row('a', n, v)).join('')}</div><button class="btn small ghost" data-act="wAdd" data-side="a">+ Tilføj</button>
+    <h4 style="margin:12px 0 6px">Gæld</h4><div id="wD">${D.map(([n, v]) => row('d', n, v)).join('')}</div><button class="btn small ghost" data-act="wAdd" data-side="d">+ Tilføj</button>
+    <div class="acts"><span class="sp"></span><button class="btn" data-act="close">Annuller</button><button class="btn primary" data-act="wSave">Gem</button></div>`, sheet => {
+    MODAL_ACTS = {
+      wAdd(t){ const box = sheet.querySelector(t.dataset.side === 'a' ? '#wA' : '#wD'); box.insertAdjacentHTML('beforeend', row(t.dataset.side, '', '')); box.lastElementChild.querySelector('input').focus(); },
+      wDel(t){ t.closest('.wrow').remove(); },
+      wSave(){ const dt = sheet.querySelector('#wDate').value; if (!/^\d{4}-\d{2}-\d{2}$/.test(dt)){ toast('Vælg en dato'); return; }
+        const snap = {a: {}, d: {}}; sheet.querySelectorAll('.wrow').forEach(r => { const n = r.querySelector('[data-k="n"]').value.trim(), v = parseNum(r.querySelector('[data-k="v"]').value); if (n && v) snap[r.dataset.side][n] = v; });
+        if (!Object.keys(snap.a).length && !Object.keys(snap.d).length){ toast('Skriv mindst ét beløb'); return; }
+        S.wealth = {snaps: Object.assign({}, (S.wealth || {}).snaps, {[dt]: snap})}; saveWealth(); closeModal(); render(); toast('Status gemt'); } };
+  }, true);
+}
 /* ---------- REALKREDIT-TJEK ---------- */
 const LOAN_KINDS = ['Fast rente', 'Variabel rente (F1–F5)', 'Kort rente (F-kort, Cibor/Cita)', 'Rentetilpasning med loft'];
 function mortgageLines(b){ return b ? allLines(b, (l, c) => /realkredit|totalkredit|nykredit|bolig\s?lån/i.test(l.name) && !l.oneOff && sum(l.amounts) > 0) : []; }
@@ -2735,7 +2845,7 @@ function vSavings(){
   </div>`;
   const all = items.concat(manual.map(([id, st]) => ({id, icon: '✍', title: st.title, text: st.text || '', pot: st.pot || null, manual: true})));
   const closed = it => ['gennemfoert', 'droppet'].includes((S.sv.items[it.id] || {}).status), op = all.filter(it => !closed(it)), cl = all.filter(closed);
-  h += loanCard();
+  h += loanCard() + wealthCard();
   h += `<div class="card"><h2>Forslag til ${esc(S.year)}${cl.length ? ` <span class="hint">${op.length} åbne</span>` : ''}</h2>${op.map(it => svRow(it)).join('') || '<p class="muted">Ingen åbne forslag lige nu – flot!</p>'}
     ${cl.length ? `<details class="fold" style="margin-top:10px"><summary>Gennemførte og ikke relevante (${cl.length})</summary>${cl.map(it => svRow(it)).join('')}</details>` : ''}
     <div style="padding-top:12px"><button class="btn small" data-act="addSv">+ Tilføj egen besparelse</button></div></div>`;
@@ -2888,6 +2998,7 @@ function vInsurance(){
     <li>Det nye selskab sørger typisk for opsigelsen. Sammenlign altid dækning og selvrisiko – ikke kun pris.</li>
     <li>Brug tilbuddene til at forhandle: ring til jeres nuværende selskab med det bedste tilbud i hånden.</li>
   </ul><p class="muted" style="font-size:12.5px;margin:8px 0 0">Kilde: <a href="https://fdm.dk/forsikringer/opsig-forsikring" target="_blank" rel="noopener">FDM – Opsig forsikring</a>. Tjek altid jeres egne forsikringsbetingelser.</p></div>`;
+  h += pensionCard();
   return h;
 }
 function refreshGen(){ const g = $('#genText'); if (!g) return; const t = quoteText(); g.value = t; const ml = $('#mailLink'); if (ml) ml.href = 'mailto:?subject=' + encodeURIComponent('Anmodning om tilbud på forsikringer') + '&body=' + encodeURIComponent(t); }
@@ -3370,7 +3481,7 @@ function exportModal(){
   });
 }
 
-function backupData(){ return {format: 'familiebudget-backup', version: 1, exported: new Date().toISOString(), years: S.years, ins: S.ins, hh: S.hh, sv: S.sv, quotes: S.quotes, goals: S.goals, rules: S.rules, docs: S.docs, insrev: S.insrev, review: S.review, charging: S.chg, finds: S.finds, loans: S.loans}; }
+function backupData(){ return {format: 'familiebudget-backup', version: 1, exported: new Date().toISOString(), years: S.years, ins: S.ins, hh: S.hh, sv: S.sv, quotes: S.quotes, goals: S.goals, rules: S.rules, docs: S.docs, insrev: S.insrev, review: S.review, charging: S.chg, finds: S.finds, loans: S.loans, wealth: S.wealth}; }
 async function importBackup(file){
   let d;
   try { d = JSON.parse(await file.text()); } catch (e){ toast('Filen kunne ikke læses'); return; }
@@ -3389,6 +3500,7 @@ async function importBackup(file){
     if (d.finds && d.finds.items){ S.finds = {items: Object.assign({}, (S.finds || {}).items, d.finds.items)}; saveFinds(); }
     if (d.charging && d.charging.months){ S.chg = Object.assign({}, S.chg, d.charging, {months: Object.assign({}, (S.chg || {}).months, d.charging.months)}); saveChg(); }
     if (d.loans){ S.loans = d.loans; saveLoans(); }
+    if (d.wealth && d.wealth.snaps){ S.wealth = {snaps: Object.assign({}, (S.wealth || {}).snaps, d.wealth.snaps)}; saveWealth(); }
     if (d.insrev){ S.insrev = d.insrev; saveInsrev(); } if (d.review){ S.review = d.review; saveReview(); }
     if (d.goals){ S.goals = d.goals; saveGoals(); } if (d.rules){ S.rules = d.rules; saveRules(); } if (d.docs){ S.docs = d.docs; saveDocs(); }
     for (const q of Object.values(d.quotes || {})){ S.quotes[q.id] = q; await saveQuote(q); }
@@ -3453,6 +3565,10 @@ const ACTS = {
   loanEdit(t){ loanModal(t.dataset.l); },
   loanSeen(){ S.loans = Object.assign({lines: {}}, S.loans); S.loans.check = Object.assign({}, S.loans.check, {seen: (S.loans.check || {}).date}); saveLoans(); render(); },
   history(){ if (window.FBHistory) window.FBHistory(); },
+  goPapers(){ const cy = String(new Date().getFullYear()); if (S.years[cy] && S.year !== cy){ S.year = cy; store.set('budget.year', S.year); } S.tab = 'oversigt'; history.replaceState(null, '', '#oversigt'); render(); setTimeout(() => { const e = document.getElementById('paperCard'); if (e){ e.classList.remove('collapsed'); const t = e.querySelector('.ctog'); if (t) t.textContent = '▾'; e.scrollIntoView({behavior: 'smooth', block: 'start'}); } }, 60); },
+  goWealth(){ S.tab = 'besparelser'; history.replaceState(null, '', '#besparelser'); render(); setTimeout(() => { const e = document.getElementById('wealthCard'); if (e) e.scrollIntoView({behavior: 'smooth', block: 'start'}); wealthModal(); }, 60); },
+  wealthEdit(){ wealthModal(); },
+  readNow(){ try { navigator.clipboard && navigator.clipboard.writeText('Læs mine dokumenter').catch(() => {}); } catch (e){} window.open(CLAUDE_URL, '_blank', 'noopener'); toast('“Læs mine dokumenter” er kopieret – indsæt og send i Claude'); },
   goLoanDocs(){ S.tab = 'besparelser'; history.replaceState(null, '', '#besparelser'); render(); setTimeout(() => { const c = document.getElementById('loanCard'); if (!c) return; const f = c.querySelector('details.fold'); if (f) f.open = true; c.scrollIntoView({behavior: 'smooth', block: 'start'}); }, 60); },
   goEnd(){ const cy = String(new Date().getFullYear()); if (S.years[cy] && S.year !== cy){ S.year = cy; store.set('budget.year', S.year); } S.tab = 'oversigt'; history.replaceState(null, '', '#oversigt'); render(); setTimeout(() => { const e = document.getElementById('endCard'); if (e){ e.classList.remove('collapsed'); e.scrollIntoView({behavior: 'smooth', block: 'start'}); } }, 60); },
   efsApply(t){ const x = +t.dataset.v, y = t.dataset.y, b = S.years[y], hit = b && efsLine(b); if (!hit || !x) return;

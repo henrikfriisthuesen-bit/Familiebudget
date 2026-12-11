@@ -124,6 +124,10 @@ h3{font-size:15px;margin:0}
 .badge.crit{background:color-mix(in srgb,var(--crit) 14%,transparent);color:var(--crit-ink)}
 .badge.good{background:color-mix(in srgb,var(--good) 14%,transparent);color:var(--good-ink)}
 .badge.acc{background:var(--accent-soft);color:var(--accent-ink)}
+.card,.paprow{scroll-margin-top:72px}
+@keyframes flashIn{0%,35%{background:var(--accent-soft);box-shadow:0 0 0 3px var(--accent)}100%{box-shadow:0 0 0 3px transparent}}
+.flash{animation:flashIn 2s ease-out;border-radius:10px}
+@media (prefers-reduced-motion:reduce){.flash{animation:none;box-shadow:0 0 0 2px var(--accent)}}
 .badge.warn{background:color-mix(in srgb,var(--warn) 22%,transparent);color:var(--ink)}
 /* charts */
 .chart{position:relative;width:100%}

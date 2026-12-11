@@ -246,8 +246,16 @@ function renderShell(){
   $('#yearSel').innerHTML = ys.map(y => `<option value="${y}" ${y === S.year ? 'selected' : ''}>${y}${S.years[y] && S.years[y].draft ? ' (udkast)' : ''}</option>`).join('') || '<option>–</option>';
   $('#hh').textContent = B()?.title || '';
 }
-function routeFromHash(){ const h = location.hash.slice(1); if (TABS.some(t => t[0] === h)) S.tab = h; }
-window.addEventListener('hashchange', () => { routeFromHash(); render(); });
+/* hash = "#fane" eller "#fane/element-id" (hop til et kort, fx fra huskelisten) */
+function routeFromHash(){ const [h, a] = location.hash.slice(1).split('/'); if (TABS.some(t => t[0] === h)) S.tab = h; return a ? decodeURIComponent(a) : ''; }
+function jumpTo(id){
+  if (!id){ window.scrollTo(0, 0); return; }
+  try { history.replaceState(null, '', '#' + S.tab); } catch (e){}
+  setTimeout(() => { const el = document.getElementById(id); if (!el){ window.scrollTo(0, 0); return; }
+    const det = el.closest('details'); if (det) det.open = true;
+    el.scrollIntoView({block: 'start'}); el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 2200); }, 60);
+}
+window.addEventListener('hashchange', () => { const a = routeFromHash(); render(); jumpTo(a); });
 
 function render(){
   try { if (S.dbState === 'ok' || window.STANDALONE) setTimeout(migrateKnown, 50); } catch (e){}
@@ -1803,14 +1811,14 @@ function reminderItems(b){
   { const ye = yearEndState(); if (ye && ye.left) items.push(['🗓', `Årsskifte ${ye.y} → ${ye.y + 1}: ${ye.left} punkt${ye.left > 1 ? 'er' : ''} mangler på tjeklisten`, 'act', 'goYE']); }
   { const sm = chgSummary(), st = chgStreak(); if (sm && sm.diff <= chgP().threshold && st >= 6) items.push(['⚡', `${sm.bestName} har været billigere end ${chgP().provider} ${st} måneder i træk – overvej at skifte ladeaftale`, 'href', '#el']); }
   try { taxReminders().forEach(x => items.push(x)); } catch (e){}
-  try { const ls = loanState(); if (ls.miss.length && !ls.ck.date) items.push(['🏡', 'Udfyld realkreditlånets type, rente og restgæld (eller upload årsoversigten), så Claude kan tjekke omlægning', 'href', '#besparelser']); if (ls.act) items.push(['🏠', `Claude foreslår at undersøge en omlægning af realkreditlånet – se Realkredit-tjek`, 'href', '#besparelser']); } catch (e){}
+  try { const ls = loanState(); if (ls.miss.length && !ls.ck.date) items.push(['🏡', 'Udfyld realkreditlånets type, rente og restgæld (eller upload årsoversigten), så Claude kan tjekke omlægning', 'href', '#besparelser/loanCard']); if (ls.act) items.push(['🏠', `Claude foreslår at undersøge en omlægning af realkreditlånet – se Realkredit-tjek`, 'href', '#besparelser/loanCard']); } catch (e){}
   try { papersDue().filter(r => !r.noRem).forEach(r => items.push([r.low ? '📄' : '📑', r.rem, 'act', 'goPapers'])); } catch (e){}
   try { const n = new Date(), Y = n.getFullYear(); if (n >= new Date(Y, 0, 15) && n <= new Date(Y, 2, 31, 23, 59) && !wealthSnaps().some(x => x.date >= Y + '-01-01')) items.push(['📈', `Lav årets formuestatus for ${Y} – restgæld og saldoer pr. 1. januar`, 'act', 'goWealth']); } catch (e){}
   try { endingSoon(remBudget()).forEach(x => { const amt = Math.round(monthlyEq(x.l)), nm = x.e.m === 11 ? {y: x.e.y + 1, m: 0} : {y: x.e.y, m: x.e.m + 1};
     items.push(['💸', x.set ? `${x.l.name}: sidste betaling ${MONL[x.e.m]} ${x.e.y}${amt ? ` – frigør ca. ${kr(amt)}/md fra ${MONL[nm.m]}` : ''}. Læg en plan for pengene` : `${x.l.name} slutter måske ${MONL[x.e.m]} ${x.e.y} (ifølge noten) – bekræft slutdatoen`, 'act', 'goEnd']); }); } catch (e){}
-  try { const n0 = new Date(); (carList() || []).forEach(c => { const s = nextSyn(c.reg); if (s && (s - n0) / 864e5 <= 56) items.push(['🔧', `Book syn til ${c.short} – skal være synet senest ${s.getDate()}. ${MONL[s.getMonth()]}`, 'href', '#besparelser']); }); } catch (e){}
-  try { const n0 = new Date(); if (n0.getMonth() >= 9) kidSaveRows().filter(r => r.lastChance && r.has !== true).forEach(r => items.push(['👧', `Sidste chance: børneopsparing til ${r.k.name} skal oprettes senest 31. december ${r.openBy}`, 'href', '#besparelser'])); } catch (e){}
-  try { const n0 = new Date(); if (n0.getMonth() >= 10) kidSaveRows().filter(r => r.has && r.gap && r.plan.length && r.plan[0][0] === n0.getFullYear() && !r.selfY).forEach(r => items.push(['👧', `Børneopsparing: indsæt ${kr(r.plan[0][1])} til ${r.k.name} inden nytår – så er I tættere på målet på ${kr(r.goal)}`, 'href', '#besparelser'])); } catch (e){}
+  try { const n0 = new Date(); (carList() || []).forEach(c => { const s = nextSyn(c.reg); if (s && (s - n0) / 864e5 <= 56) items.push(['🔧', `Book syn til ${c.short} – skal være synet senest ${s.getDate()}. ${MONL[s.getMonth()]}`, 'href', '#besparelser/carCard']); }); } catch (e){}
+  try { const n0 = new Date(); if (n0.getMonth() >= 9) kidSaveRows().forEach((r, i) => { if (r.lastChance && r.has !== true) items.push(['👧', `Sidste chance: børneopsparing til ${r.k.name} skal oprettes senest 31. december ${r.openBy}`, 'href', '#besparelser/ks-' + i]); }); } catch (e){}
+  try { const n0 = new Date(); if (n0.getMonth() >= 10) kidSaveRows().forEach((r, i) => { if (r.has && r.gap && r.plan.length && r.plan[0][0] === n0.getFullYear() && !r.selfY) items.push(['👧', `Børneopsparing: indsæt ${kr(r.plan[0][1])} til ${r.k.name} inden nytår – så er I tættere på målet på ${kr(r.goal)}`, 'href', '#besparelser/ks-' + i]); }); } catch (e){}
   try { const dl = vurdDeadline(), v = vurdInfo(); if (dl && v.verdict !== 'ok' && (dl - new Date()) / 864e5 <= 45 && dl >= new Date(new Date().setHours(0, 0, 0, 0))) items.push(['🏠', `Ejendomsvurdering: ${v.verdict === 'klag' ? 'Claude anbefaler at klage' : 'tjek vurderingen'} – fristen er ${dkDate(v.deadline)}`, 'act', 'goPapers']); } catch (e){}
   try { if (efsKids().length && efsLine(b) && !efsSim() && efsCard(b)) items.push(['🎒', 'Skriv saldoen på efterskoleopsparingen, så regner appen efterskoleplanen ud', 'act', 'efsEdit']); } catch (e){}
   const pend = b.linked ? pendingFromPrev(S.year).length : 0;
@@ -2593,14 +2601,14 @@ function kidSaveCard(){
   const rows = kidSaveRows(); if (!rows.length) return '';
   const Y = new Date().getFullYear(), urgent = rows.filter(r => r.lastChance).length, unknown = rows.filter(r => r.has == null).length;
   const efs = (() => { try { return efsKids(); } catch (e){ return []; } })();
-  const body = rows.map(r => { const e = efs.find(x => x.name === r.k.name), ey = e ? ymParse(e.start) : null;
+  const body = rows.map((r, ri) => { const e = efs.find(x => x.name === r.k.name), ey = e ? ymParse(e.start) : null;
     let st;
     if (r.has === false && !r.canOpen) st = `<span class="muted" style="font-size:12.5px">For sent at oprette – kontoen skulle oprettes senest i ${r.openBy}</span>`;
     else if (r.has == null) st = r.canOpen ? `<span class="badge ${r.lastChance ? 'warn' : ''}">${r.lastChance ? '⚠ ' : ''}kan oprettes senest 31.12.${r.openBy}</span>` : `<span class="muted" style="font-size:12.5px">Har ${esc(r.k.name)} en børneopsparing? (kunne oprettes til og med ${r.openBy})</span>`;
     else st = r.has ? '<span class="badge good">✓ har børneopsparing</span>' : `<span class="badge ${r.lastChance ? 'warn' : ''}">${r.lastChance ? '⚠ ' : ''}kan oprettes senest 31.12.${r.openBy}</span>`;
     const goalH = r.has && r.goal ? (r.gap ? `<div style="font-size:13.5px;margin-top:3px">🎯 Mål ${kr(r.goal)} – mangler <b>${kr(r.gap)}</b>. ${r.plan.length ? 'Indsæt ' + r.plan.map(([y, v], i) => `${kr(v)} ${y === Y ? 'inden 31.12.' + Y : 'i ' + y}`).join(' og ') + ', så er målet nået' + (r.plan.length > 1 ? ` (højst ${kr(KS_YEAR)} pr. år)` : '') + '.' : ''}${r.selfY ? ` Uden indskud nås målet af sig selv ca. ${r.selfY} ved ${String(r.rate).replace('.', ',')} % rente.` : r.perMo ? ` Eller ca. ${kr(r.perMo)}/md frem til ${r.endY}.` : ''}</div>` : `<div style="font-size:13.5px;margin-top:3px">🎯 Mål ${kr(r.goal)} – <b>nået ✓</b></div>`) : '';
     const calc = (r.has || r.canOpen) ? goalH + `<div style="font-size:13.5px;margin-top:3px">${r.has ? `Saldo ${kr(+r.s.bal || 0)} · ` : 'Hvis I opretter nu: '}${r.yearly ? `${kr(r.yearly)}/år (${kr(r.yearly / 12)}/md)` : 'uden nye indskud'} til ${r.endY} → ca. <b>${kr(r.value)}</b>, når ${esc(r.k.name)} er ${r.endAge} år <span class="muted">(${String(r.rate).replace('.', ',')} % om året, skattefrit)</span></div>` : '';
-    return `<div class="paprow" style="align-items:flex-start"><span aria-hidden="true">👧</span><span class="pn"><b>${esc(r.k.name)}</b> <span class="muted" style="font-size:12.5px">· ${r.age} år${ey ? ` · efterskole ${MONL[ey.m]} ${ey.y}` : ''}</span><div>${st}</div>${calc}</span></div>`; }).join('');
+    return `<div class="paprow" id="ks-${ri}" style="align-items:flex-start"><span aria-hidden="true">👧</span><span class="pn"><b>${esc(r.k.name)}</b> <span class="muted" style="font-size:12.5px">· ${r.age} år${ey ? ` · efterskole ${MONL[ey.m]} ${ey.y}` : ''}</span><div>${st}</div>${calc}</span></div>`; }).join('');
   return `<div class="card" id="kidSaveCard"><h2>Børneopsparing ${urgent ? `<span class="badge warn stb">⚠ frist 31.12.${Y}</span>` : ''}</h2>
     <p class="muted" style="margin:0 0 6px;font-size:13px">Op til ${kr(KS_YEAR)} om året pr. barn (højst ${kr(KS_MAX)} i alt). Renter og afkast er skattefri. Kontoen skal oprettes senest i det år, barnet fylder 14, og pengene er bundet i mindst 7 år (senest til 21 år).</p>
     ${body}
@@ -3143,7 +3151,7 @@ function taxModal(kind, Y, key){
 const P_txt = v => fmt(v);
 function taxReminders(){
   const out = [], n = new Date(), m = n.getMonth(), Y = taxYear(), t = taxCalc(Y), items = forskudItems(t), left = items.filter(i => !i.done).length;
-  if ((m >= 10 || m === 0) && left) out.push(['🏛', `Forskudsopgørelsen for ${Y} er åben – ${left} punkt${left > 1 ? 'er' : ''} mangler i Skat-tjekket`, 'href', '#ideer']);
+  if ((m >= 10 || m === 0) && left) out.push(['🏛', `Forskudsopgørelsen for ${Y} er åben – ${left} punkt${left > 1 ? 'er' : ''} mangler i Skat-tjekket`, 'href', '#ideer/taxCard']);
   if (m >= 2 && m <= 4){ const ty = (taxData().years[n.getFullYear() - 1] || {}); if (!(ty.check || {}).aars) out.push(['🏛', `Årsopgørelsen for ${n.getFullYear() - 1} er klar på skat.dk – tjek og upload jeres begges (I har hver jeres)`, 'href', '#ideer']);
     if (ty.otherLater && !(ty.other || []).length) out.push(['🏛', `Husk håndværker- og servicefradrag på årsopgørelsen for ${n.getFullYear() - 1} – I ventede med det til nu`, 'href', '#ideer']);
     if (ty.commuteLater && !Object.values(ty.commute || {}).some(c => +c.km)) out.push(['🏛', `Husk befordringsfradraget på årsopgørelsen for ${n.getFullYear() - 1} – I ventede med det til nu`, 'href', '#ideer']);
@@ -3519,7 +3527,8 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('toggle', e => { if (e.target.id === 'genFold') store.set('ins.open', e.target.open ? '1' : '0'); if (e.target.id === 'ideasFold') store.set('ideas.open', e.target.open ? '1' : '0'); }, true);
 
-routeFromHash();
+const startJump = routeFromHash();
 render();
+if (startJump) jumpTo(startJump);
 initDb();
 })();

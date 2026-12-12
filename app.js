@@ -1817,8 +1817,8 @@ function reminderItems(b){
   try { endingSoon(remBudget()).forEach(x => { const amt = Math.round(monthlyEq(x.l)), nm = x.e.m === 11 ? {y: x.e.y + 1, m: 0} : {y: x.e.y, m: x.e.m + 1};
     items.push(['💸', x.set ? `${x.l.name}: sidste betaling ${MONL[x.e.m]} ${x.e.y}${amt ? ` – frigør ca. ${kr(amt)}/md fra ${MONL[nm.m]}` : ''}. Læg en plan for pengene` : `${x.l.name} slutter måske ${MONL[x.e.m]} ${x.e.y} (ifølge noten) – bekræft slutdatoen`, 'act', 'goEnd']); }); } catch (e){}
   try { const n0 = new Date(); (carList() || []).forEach(c => { const s = nextSyn(c.reg); if (s && (s - n0) / 864e5 <= 56) items.push(['🔧', `Book syn til ${c.short} – skal være synet senest ${s.getDate()}. ${MONL[s.getMonth()]}`, 'href', '#besparelser/carCard']); }); } catch (e){}
-  try { const n0 = new Date(); if (n0.getMonth() >= 9) kidSaveRows().forEach((r, i) => { if (r.lastChance && r.has !== true) items.push(['👧', `Sidste chance: børneopsparing til ${r.k.name} skal oprettes senest 31. december ${r.openBy}`, 'href', '#besparelser/ks-' + i]); }); } catch (e){}
-  try { const n0 = new Date(); if (n0.getMonth() >= 10) kidSaveRows().forEach((r, i) => { if (r.has && r.gap && r.plan.length && r.plan[0][0] === n0.getFullYear() && !r.selfY) items.push(['👧', `Børneopsparing: indsæt ${kr(r.plan[0][1])} til ${r.k.name} inden nytår – så er I tættere på målet på ${kr(r.goal)}`, 'href', '#besparelser/ks-' + i]); }); } catch (e){}
+  try { const n0 = new Date(); if (n0.getMonth() >= 9) kidSaveRows().forEach((r, i) => { if (r.lastChance && r.has == null) items.push(['🧒', `Mulighed: børneopsparing til ${r.k.name} kan oprettes til og med 31. december ${r.openBy} – helt frivilligt`, 'href', '#besparelser/ks-' + i]); }); } catch (e){}
+  try { const n0 = new Date(); if (n0.getMonth() >= 10) kidSaveRows().forEach((r, i) => { if (r.s.remind && r.has && r.gap && r.plan.length && r.plan[0][0] === n0.getFullYear() && !r.selfY) items.push(['👧', `Børneopsparing: indsæt ${kr(r.plan[0][1])} til ${r.k.name} inden nytår – så er I tættere på målet på ${kr(r.goal)}`, 'href', '#besparelser/ks-' + i]); }); } catch (e){}
   try { const dl = vurdDeadline(), v = vurdInfo(); if (dl && v.verdict !== 'ok' && (dl - new Date()) / 864e5 <= 45 && dl >= new Date(new Date().setHours(0, 0, 0, 0))) items.push(['🏠', `Ejendomsvurdering: ${v.verdict === 'klag' ? 'Claude anbefaler at klage' : 'tjek vurderingen'} – fristen er ${dkDate(v.deadline)}`, 'act', 'goPapers']); } catch (e){}
   try { if (efsKids().length && efsLine(b) && !efsSim() && efsCard(b)) items.push(['🎒', 'Skriv saldoen på efterskoleopsparingen, så regner appen efterskoleplanen ud', 'act', 'efsEdit']); } catch (e){}
   const pend = b.linked ? pendingFromPrev(S.year).length : 0;
@@ -1827,7 +1827,7 @@ function reminderItems(b){
   if (nx && nx.linked){ const p2 = pendingFromPrev(String(+b.year + 1)).length; if (p2) items.push(['🔄', `${p2} ændring${p2 > 1 ? 'er' : ''} i år venter på at komme med i ${+b.year + 1}`, 'year', String(+b.year + 1)]); }
   return items;
 }
-const REM_LOW = ['🧹', '📋', '🔌', '🔄', '🎒', '🏡', '📄', '📈'];
+const REM_LOW = ['🧹', '📋', '🔌', '🔄', '🎒', '🏡', '📄', '📈', '🧒'];
 function remindersHtml(b, yeShown){
   const all = reminderItems(b).filter(x => !(yeShown && x[3] === 'goYE')); if (!all.length) return '';
   const hi = all.filter(x => !REM_LOW.includes(x[0])), lo = all.filter(x => REM_LOW.includes(x[0])), items = hi.concat(lo), show = Math.max(4, hi.length), more = items.length - show, row = remRow;
@@ -2599,25 +2599,25 @@ function kidSaveRows(){
 }
 function kidSaveCard(){
   const rows = kidSaveRows(); if (!rows.length) return '';
-  const Y = new Date().getFullYear(), urgent = rows.filter(r => r.lastChance).length, unknown = rows.filter(r => r.has == null).length;
+  const Y = new Date().getFullYear(), urgent = rows.filter(r => r.lastChance && r.has == null).length, unknown = rows.filter(r => r.has == null).length;
   const efs = (() => { try { return efsKids(); } catch (e){ return []; } })();
   const body = rows.map((r, ri) => { const e = efs.find(x => x.name === r.k.name), ey = e ? ymParse(e.start) : null;
     let st;
-    if (r.has === false && !r.canOpen) st = `<span class="muted" style="font-size:12.5px">For sent at oprette – kontoen skulle oprettes senest i ${r.openBy}</span>`;
-    else if (r.has == null) st = r.canOpen ? `<span class="badge ${r.lastChance ? 'warn' : ''}">${r.lastChance ? '⚠ ' : ''}kan oprettes senest 31.12.${r.openBy}</span>` : `<span class="muted" style="font-size:12.5px">Har ${esc(r.k.name)} en børneopsparing? (kunne oprettes til og med ${r.openBy})</span>`;
-    else st = r.has ? '<span class="badge good">✓ har børneopsparing</span>' : `<span class="badge ${r.lastChance ? 'warn' : ''}">${r.lastChance ? '⚠ ' : ''}kan oprettes senest 31.12.${r.openBy}</span>`;
-    const goalH = r.has && r.goal ? (r.gap ? `<div style="font-size:13.5px;margin-top:3px">🎯 Mål ${kr(r.goal)} – mangler <b>${kr(r.gap)}</b>. ${r.plan.length ? 'Indsæt ' + r.plan.map(([y, v], i) => `${kr(v)} ${y === Y ? 'inden 31.12.' + Y : 'i ' + y}`).join(' og ') + ', så er målet nået' + (r.plan.length > 1 ? ` (højst ${kr(KS_YEAR)} pr. år)` : '') + '.' : ''}${r.selfY ? ` Uden indskud nås målet af sig selv ca. ${r.selfY} ved ${String(r.rate).replace('.', ',')} % rente.` : r.perMo ? ` Eller ca. ${kr(r.perMo)}/md frem til ${r.endY}.` : ''}</div>` : `<div style="font-size:13.5px;margin-top:3px">🎯 Mål ${kr(r.goal)} – <b>nået ✓</b></div>`) : '';
-    const calc = (r.has || r.canOpen) ? goalH + `<div style="font-size:13.5px;margin-top:3px">${r.has ? `Saldo ${kr(+r.s.bal || 0)} · ` : 'Hvis I opretter nu: '}${r.yearly ? `${kr(r.yearly)}/år (${kr(r.yearly / 12)}/md)` : 'uden nye indskud'} til ${r.endY} → ca. <b>${kr(r.value)}</b>, når ${esc(r.k.name)} er ${r.endAge} år <span class="muted">(${String(r.rate).replace('.', ',')} % om året, skattefrit)</span></div>` : '';
+    if (r.has === false) st = `<span class="muted" style="font-size:12.5px">Ingen børneopsparing – det er et frivilligt tilvalg</span>`;
+    else if (r.has == null) st = r.canOpen ? `<span class="badge">kan oprettes til og med 31.12.${r.openBy} (frivilligt)</span>` : `<span class="muted" style="font-size:12.5px">Har ${esc(r.k.name)} en børneopsparing? (kunne oprettes til og med ${r.openBy})</span>`;
+    else st = '<span class="badge good">✓ har børneopsparing</span>';
+    const goalH = r.has && r.goal ? (r.gap ? `<div style="font-size:13.5px;margin-top:3px">🎯 Mål ${kr(r.goal)} – ${kr(r.gap)} til målet.${r.selfY ? ` Uden indskud nås målet af sig selv ca. ${r.selfY} ved ${String(r.rate).replace('.', ',')} % rente.` : ''} ${r.plan.length ? (r.selfY ? 'Vil I nå det før, kan I ' : 'Vil I nå det, kan I fx ') + 'indsætte ' + r.plan.map(([y, v]) => `${kr(v)} ${y === Y ? 'inden 31.12.' + Y : 'i ' + y}`).join(' og ') + (r.plan.length > 1 ? ` (højst ${kr(KS_YEAR)} pr. år)` : '') + (r.perMo && !r.selfY ? ` – eller ca. ${kr(r.perMo)}/md frem til ${r.endY}` : '') + '.' : ''} <span class="muted">Helt frivilligt${r.s.remind ? ' · I får en påmindelse før nytår' : ''}.</span></div>` : `<div style="font-size:13.5px;margin-top:3px">🎯 Mål ${kr(r.goal)} – <b>nået ✓</b></div>`) : '';
+    const calc = (r.has || (r.canOpen && r.has == null)) ? goalH + `<div style="font-size:13.5px;margin-top:3px">${r.has ? `Saldo ${kr(+r.s.bal || 0)} · ` : 'Hvis I opretter nu: '}${r.yearly ? `${kr(r.yearly)}/år (${kr(r.yearly / 12)}/md)` : 'uden nye indskud'} til ${r.endY} → ca. <b>${kr(r.value)}</b>, når ${esc(r.k.name)} er ${r.endAge} år <span class="muted">(${String(r.rate).replace('.', ',')} % om året, skattefrit)</span></div>` : '';
     return `<div class="paprow" id="ks-${ri}" style="align-items:flex-start"><span aria-hidden="true">👧</span><span class="pn"><b>${esc(r.k.name)}</b> <span class="muted" style="font-size:12.5px">· ${r.age} år${ey ? ` · efterskole ${MONL[ey.m]} ${ey.y}` : ''}</span><div>${st}</div>${calc}</span></div>`; }).join('');
-  return `<div class="card" id="kidSaveCard"><h2>Børneopsparing ${urgent ? `<span class="badge warn stb">⚠ frist 31.12.${Y}</span>` : ''}</h2>
-    <p class="muted" style="margin:0 0 6px;font-size:13px">Op til ${kr(KS_YEAR)} om året pr. barn (højst ${kr(KS_MAX)} i alt). Renter og afkast er skattefri. Kontoen skal oprettes senest i det år, barnet fylder 14, og pengene er bundet i mindst 7 år (senest til 21 år).</p>
+  return `<div class="card" id="kidSaveCard"><h2>Børneopsparing ${urgent ? `<span class="badge stb">kan oprettes til 31.12.${Y}</span>` : ''}</h2>
+    <p class="muted" style="margin:0 0 6px;font-size:13px">Et frivilligt tilvalg – appen regner kun på det, I selv vælger. Op til ${kr(KS_YEAR)} om året pr. barn (højst ${kr(KS_MAX)} i alt). Renter og afkast er skattefri. Kontoen skal oprettes senest i det år, barnet fylder 14, og pengene er bundet i mindst 7 år (senest til 21 år).</p>
     ${body}
     <p style="font-size:13px;color:var(--ink-2);margin:8px 0 0">Børneopsparingen er barnets penge og bundet, så den kan <b>ikke</b> bruges til efterskolen. Efterskoleopsparingen er jeres egen og skal stadig dække efterskolen – flyt ikke penge derfra. Spørg banken om regler og om pengene kan investeres.</p>
-    <div style="margin-top:8px"><button class="btn small ${unknown ? 'primary' : 'ghost'}" data-act="kidSaveEdit">${unknown ? 'Fortæl om jeres børneopsparing' : 'Ret oplysninger'}</button></div></div>`;
+    <div style="margin-top:8px"><button class="btn small ghost" data-act="kidSaveEdit">${unknown ? 'Fortæl om jeres børneopsparing' : 'Ret oplysninger'}</button></div></div>`;
 }
 function kidSaveModal(){
   const rows = kidSaveRows(); if (!rows.length) return;
-  openModal(`<h2>Børneopsparing</h2><p class="muted" style="margin:0 0 10px">Saldoen står i netbanken. Afkast er det, I regner med pr. år (en konto giver typisk 1–3 %, investeret mere – med risiko).</p>
+  openModal(`<h2>Børneopsparing</h2><p class="muted" style="margin:0 0 10px">Alt er frivilligt – lad felterne stå tomme, hvis I ikke vil bruge børneopsparing. Saldoen står i netbanken. Afkast er det, I regner med pr. år (en konto giver typisk 1–3 %, investeret mere – med risiko).</p>
     ${rows.map(r => { const s = r.s; return `<fieldset class="box" data-ks="${esc(r.k.name)}" style="margin-bottom:8px;border:1px solid var(--line)"><h4 style="margin:0 0 6px">${esc(r.k.name)}</h4>
       <div class="row2"><label class="field">Har børneopsparing<select class="inp" data-k="has"><option value="">Ved ikke</option><option value="ja" ${s.has === 'ja' ? 'selected' : ''}>Ja</option><option value="nej" ${s.has === 'nej' ? 'selected' : ''}>Nej</option></select></label>
       <label class="field">Saldo nu (kr)<input class="inp num" data-k="bal" inputmode="decimal" value="${s.bal ? fmt(s.bal) : ''}"></label></div>
@@ -2625,11 +2625,12 @@ function kidSaveModal(){
       <label class="field">Mål (kr)<input class="inp num" data-k="goal" inputmode="decimal" value="${s.goal ? fmt(s.goal) : ''}" placeholder="fx 30.000"></label></div>
       <div class="row2" style="margin-top:6px"><label class="field">Bundet til år<input class="inp num" data-k="end" inputmode="numeric" value="${esc(s.end || '')}" placeholder="${r.endY}"></label></div>
       <div class="row2" style="margin-top:6px"><label class="field">Forventet afkast (%)<input class="inp num" data-k="rate" inputmode="decimal" value="${s.rate != null && s.rate !== '' ? String(s.rate).replace('.', ',') : ''}" placeholder="2"></label>
-      <label class="chk" style="align-self:end"><input type="checkbox" data-k="paidY" ${s.paidY === new Date().getFullYear() ? 'checked' : ''}><span>Årets indskud er betalt</span></label></div></fieldset>`; }).join('')}
+      <label class="chk" style="align-self:end"><input type="checkbox" data-k="paidY" ${s.paidY === new Date().getFullYear() ? 'checked' : ''}><span>Årets indskud er betalt</span></label></div>
+      <label class="chk" style="margin-top:6px"><input type="checkbox" data-k="remind" ${s.remind ? 'checked' : ''}><span>Mind mig om indskud før nytår (huskeliste og årshjul)</span></label></fieldset>`; }).join('')}
     <div class="acts"><span class="sp"></span><button class="btn" data-act="close">Annuller</button><button class="btn primary" data-act="ksGo">Gem</button></div>`, sheet => {
     MODAL_ACTS = { ksGo(){ const ks = kidSaveData();
       $$('[data-ks]', sheet).forEach(f => { const g = k => f.querySelector(`[data-k="${k}"]`), v = k => g(k).value.trim();
-        ks[f.dataset.ks] = {has: v('has'), bal: v('bal') ? parseNum(v('bal')) : null, yearly: v('yearly') ? parseNum(v('yearly')) : null, end: v('end') ? +v('end') : null, rate: v('rate') ? parseNum(v('rate')) : null, goal: v('goal') ? parseNum(v('goal')) : null, asOf: todayStr(), paidY: g('paidY').checked ? new Date().getFullYear() : null}; });
+        ks[f.dataset.ks] = {has: v('has'), bal: v('bal') ? parseNum(v('bal')) : null, yearly: v('yearly') ? parseNum(v('yearly')) : null, end: v('end') ? +v('end') : null, rate: v('rate') ? parseNum(v('rate')) : null, goal: v('goal') ? parseNum(v('goal')) : null, asOf: todayStr(), paidY: g('paidY').checked ? new Date().getFullYear() : null, remind: g('remind').checked}; });
       S.hh = Object.assign({}, S.hh, {kidSave: ks}); saveHH(); closeModal(); render(); toast('Gemt'); } };
   });
 }
@@ -2666,7 +2667,8 @@ function wheelEvents(){
   // Lån der slutter
   try { const li = carLoanInfo(b); if (li && li.rest != null && li.rate && li.pay){ const r = loanRun(li.rest, li.rate, li.pay); if (r){ const e = addMonths(li.asOf ? new Date(li.asOf + 'T12:00:00') : now, r.n); add(e, '🚗', `${li.l.name} er betalt`, `Overvej at fortsætte med ${kr(li.pay)}/md til bilopsparing.`, 'carloan'); } } } catch (e){}
   // Børneopsparing
-  try { kidSaveRows().forEach(r => { if (r.canOpen && r.has !== true) add(new Date(r.openBy, 11, 31), '👧', `Sidste frist for at oprette børneopsparing til ${r.k.name}`, `Indskud op til ${kr(KS_YEAR)} om året, skattefrit.`, 'ks' + r.k.name);
+  try { kidSaveRows().forEach(r => { if (r.canOpen && r.has == null) add(new Date(r.openBy, 11, 31), '🧒', `Sidste mulighed for at oprette børneopsparing til ${r.k.name} (frivilligt)`, `Indskud op til ${kr(KS_YEAR)} om året, skattefrit.`, 'ks' + r.k.name);
+    if (!r.s.remind) return;
     if (r.has && r.goal) r.plan.forEach(([y, v]) => add(new Date(y, 11, 15), '👧', `Indsæt ${kr(v)} på ${r.k.name}s børneopsparing (mål ${kr(r.goal)})`, 'Skal være på kontoen inden nytår – højst ' + kr(KS_YEAR) + ' pr. år.', 'ksg' + r.k.name + y));
     else if (r.has && r.yearly && r.endY > Y) [Y, Y + 1].forEach(y => { if (y < r.endY) add(new Date(y, 11, 15), '👧', `Indbetal årets børneopsparing til ${r.k.name} (${kr(r.yearly)})`, 'Skal være på kontoen inden nytår.', 'ksi' + r.k.name + y); }); }); } catch (e){}
   // Ejendomsvurdering
@@ -3169,14 +3171,14 @@ function vIdeas(){
     ['➕', 'Året skal gå i plus', `Overtræk i enkelte måneder er OK, men året skal samlet gå i plus. Går budgettet mere end ${fmt(DEFICIT_LIMIT)} kr i minus, viser appen hvor meget I hver skal hæve den månedlige overførsel – og kan lægge det ind med ét klik. Årets resultat lige nu: ${(c.res >= 0 ? '+' : '') + kr(c.res)}.`],
     ['✅', 'Afstem hver måned', `Brug fanen Afstem: ret posterne til bankens tal, tjek saldoen mod banken og markér måneden som afstemt. Appen husker budgettallet, så I kan se hvor I bruger mere end planlagt.`],
     ['📈', 'Opsparingsrate', `I sparer ${kr(svT)} op om året – ${Math.round(svT / Math.max(1, c.incT) * 100)} % af indtægterne på budgetkontoen. Sæt et mål for hver opsparing (ferie, efterskole, buffer) og læg overskud ved årets udgang ind på den, der giver mest.`],
-    ['🧒', 'Børneopsparing', `${kids ? `Med ${kids} børn: ` : ''}På en børneopsparing kan der indsættes op til 6.000 kr. pr. barn om året (maks. 72.000 kr. i alt), og afkastet er skattefrit. Den kan fx bruges som supplement til efterskoleopsparingen – tjek bindingsreglerne i banken.`],
+    ['🧒', 'Børneopsparing', `${kids ? `Med ${kids} børn: ` : ''}På en børneopsparing kan der indsættes op til 6.000 kr. pr. barn om året (maks. 72.000 kr. i alt), og afkastet er skattefrit. Et frivilligt tilvalg: pengene er barnets og bundet i mindst 7 år, så de kan ikke bruges til efterskolen – tjek reglerne i banken.`],
     ['💹', 'Aktiesparekonto', `${ask ? esc(ask.l.name) + ': ' + kr(sum(ask.l.amounts)) + ' om året. ' : ''}På en aktiesparekonto beskattes afkastet med 17 % (lagerbeskatning), og indskudsloftet er 174.200 kr. i 2026. Sørg for at udnytte den, før I investerer i frie midler.`],
     ['🧾', 'Fradrag – tjek forskudsopgørelsen', `Fagforeningskontingent kan trækkes fra med op til 7.000 kr. om året${uni ? ` (${esc(uni.l.name)}: ${kr(sum(uni.l.amounts))})` : ''}. A-kassekontingent er ikke omfattet af loftet${akasse.length ? ` (I betaler ${kr(sum(akasse.map(x => sum(x.l.amounts))))})` : ''}. Tjek også befordringsfradrag og renteudgifter – og ret forskudsopgørelsen, så I undgår restskat.`],
     ['🏠', 'Realkreditlånet', `Bed Totalkredit/banken om et årligt tjek: kan lånet omlægges til en lavere rente eller et lån med lavere bidragssats? Selv små forskelle i bidrag betyder meget over mange år.`],
     ['⚡', 'El og opladning', `Flyt opvask, vask og opladning af elbilen til de billigste timer. Tjek jeres elaftale – en variabel timepris passer ofte godt til en husstand med elbil.`],
     ['🔁', 'Abonnementer', `Lav et årligt “abonnementstjek”: streaming, apps, webhotel, overvågning og medlemskaber. Opsig det I ikke har brugt de sidste 3 måneder – genaktivér hvis I savner det.`],
     ['🛡', 'Forsikringer samlet ét sted', `Pakkerabat ved at samle forsikringer hos ét selskab kan være stor – men sammenlign hele pakken. Spørg også om rabatter via fagforening og arbejdsgiver.`],
-    ['👥', `Del appen med ${esc(adults()[1])}`, window.STANDALONE ? `Åbn appens adresse på den andens telefon og tryk ☁︎ Synk. Udfyld det samme brugernavn, repo og en adgangsnøgle (den samme, eller en ny til hende). Så ser I de samme tal – og hun kan lægge appen på hjemmeskærmen.` : `Åbn appen på claude.ai, tryk “Del” og invitér den andens e-mail med adgangen “Kan redigere”. Så kan hun se og rette alt fra sin egen telefon. Bruger du appen alene, behøver du ikke gøre noget.`]
+    ['👥', `Del appen med ${esc(adults()[1])}`, window.STANDALONE ? `Åbn appens adresse på den andens telefon og tryk ☁︎ Synk. Udfyld det samme brugernavn, repo og en adgangsnøgle (den samme, eller en ny til den anden). Så ser I de samme tal – og appen kan lægges på hjemmeskærmen.` : `Åbn appen på claude.ai, tryk “Del” og invitér den andens e-mail med adgangen “Kan redigere”. Så kan hun se og rette alt fra sin egen telefon. Bruger du appen alene, behøver du ikke gøre noget.`]
   ];
   return `<h1>Skat og idéer</h1><p class="sub">Forskudsopgørelse, årsopgørelse og generelle råd tilpasset jeres tal. Tjek altid de aktuelle regler hos skat.dk og jeres bank.</p>` + taxView() + `<div class="card"><details class="fold" ${store.get('ideas.open') === '1' ? 'open' : ''} id="ideasFold"><summary style="font-size:17px;font-weight:650">Gode idéer <span class="hint" style="font-weight:400;font-size:13px">${ideas.length} råd tilpasset jeres tal</span></summary>
     ${ideas.map(([i, t, p]) => `<div class="idea"><h3><span aria-hidden="true">${i}</span>${t}</h3><p>${p}</p></div>`).join('')}</details></div>

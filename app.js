@@ -683,6 +683,8 @@ document.addEventListener('input', e => {
     keepPlan(l, m); l.amounts[m] = parseKr(t.value);
     const d = (+l.amounts[m] || 0) - planOf(l, m); $(`[data-dv="${l.id}"]`).innerHTML = devTxt(d, cat.type); t.closest('tr').classList.toggle('changed', !!d);
     $('#recSum').innerHTML = recSummary(b, m); saveYear();
+  } else if (t.id === 'bankNotes'){
+    S.hh.bankNotes = t.value; saveHH();
   } else if (t.dataset.bank !== undefined){
     const b = B(), m = +t.dataset.bank; b.bank = b.bank || {}; if (t.value.trim() === '') delete b.bank[m]; else b.bank[m] = parseKr(t.value);
     clearTimeout(window.__bk); window.__bk = setTimeout(() => { const a = document.activeElement, pos = a && a.dataset.bank !== undefined ? a.selectionStart : null; $('#recSum').innerHTML = recSummary(b, m); if (pos != null){ const n = $(`[data-bank="${m}"]`); n.focus(); try { n.setSelectionRange(pos, pos); } catch(e){} } }, 600); saveYear();
@@ -1852,7 +1854,7 @@ function reminderItems(b){
   { const ye = yearEndState(); if (ye && ye.left) items.push(['🗓', `Årsskifte ${ye.y} → ${ye.y + 1}: ${ye.left} punkt${ye.left > 1 ? 'er' : ''} mangler på tjeklisten`, 'act', 'goYE']); }
   { const sm = chgSummary(), st = chgStreak(); if (sm && sm.diff <= chgP().threshold && st >= 6) items.push(['⚡', `${sm.bestName} har været billigere end ${chgP().provider} ${st} måneder i træk – overvej at skifte ladeaftale`, 'href', '#el', 'opt']); }
   try { taxReminders().forEach(x => items.push(x)); } catch (e){}
-  try { const ls = loanState(); if (ls.miss.length && !ls.ck.date) items.push(['🏡', 'Udfyld realkreditlånets type, rente og restgæld (eller upload årsoversigten), så Claude kan tjekke omlægning', 'href', '#besparelser/loanCard', 'opt']); ioEnds().forEach(x => { if (todayStr() >= x.from && todayStr() <= x.til) items.push(['🏦', `Lav en ny aftale med banken om realkreditlånet${x.parts ? ' (' + x.parts + ')' : ''} – afdragsfriheden udløber ${dkDate(x.til)}`, 'href', '#besparelser/loanCard']); }); if (ls.act) items.push(['🏠', `Claude foreslår at undersøge en omlægning af realkreditlånet – se Realkredit-tjek`, 'href', '#besparelser/loanCard', 'opt']); } catch (e){}
+  try { const ls = loanState(); if (ls.miss.length && !ls.ck.date) items.push(['🏡', 'Udfyld realkreditlånets type, rente og restgæld (eller upload årsoversigten), så Claude kan tjekke omlægning', 'href', '#besparelser/loanCard', 'opt']); ioEnds().forEach(x => { if (todayStr() >= x.from && todayStr() <= x.til) items.push(['🏦', `Lav en ny aftale med banken om realkreditlånet${x.parts ? ' (' + x.parts + ')' : ''} – afdragsfriheden udløber ${dkDate(x.til)}`, 'href', '#besparelser/loanCard']); }); try { const bb = bankBrief(); if (bb.due) items.push(['🤝', `Book et møde med banken – oplægget er klar (${bb.why.join(', ')})`, 'href', '#besparelser/bankCard', 'opt']); } catch (e){} if (ls.act) items.push(['🏠', `Claude foreslår at undersøge en omlægning af realkreditlånet – se Realkredit-tjek`, 'href', '#besparelser/loanCard', 'opt']); } catch (e){}
   try { papersDue().filter(r => !r.noRem).forEach(r => items.push([r.low ? '📄' : '📑', r.rem, 'act', 'goPapers'])); } catch (e){}
   try { const n = new Date(), Y = n.getFullYear(); if (n >= new Date(Y, 0, 15) && n <= new Date(Y, 2, 31, 23, 59) && !wealthSnaps().some(x => x.date >= Y + '-01-01')) items.push(['📈', `Lav årets formuestatus for ${Y} – restgæld og saldoer pr. 1. januar`, 'act', 'goWealth', 'opt']); } catch (e){}
   try { endingSoon(remBudget()).forEach(x => { const amt = Math.round(monthlyEq(x.l)), nm = x.e.m === 11 ? {y: x.e.y + 1, m: 0} : {y: x.e.y, m: x.e.m + 1};
@@ -2551,6 +2553,77 @@ function loanModal(id){
       S.loans = Object.assign({lines: {}}, S.loans); S.loans.lines = Object.assign({}, S.loans.lines, {[id]: nd}); saveLoans(); closeModal(); render(); toast('Gemt'); } };
   });
 }
+/* ---------- OPLÆG TIL BANKMØDE ---------- */
+// Samler det appen ved om lån, kassekredit og opsparing til en dagsorden med spørgsmål. Bankforsikringer er obligatoriske ved lånene og tages ikke op.
+const pctS = v => String(Math.round(+v * 100) / 100).replace('.', ',') + ' %';
+function annuityMo(rest, kupon, years){ const r = kupon / 100 / 12, n = Math.max(1, Math.round(years * 12)); return r ? rest * r / (1 - Math.pow(1 + r, -n)) : rest / n; }
+function bankBrief(){
+  const Y = new Date().getFullYear(), today = todayStr(), topics = [], why = [];
+  const ml = (S.loans || {}).lines || {}, ck = (S.loans || {}).check || {}, fast = ck.rates && +ck.rates.fast30_rente || null;
+  const bNow = S.years[String(Y)] || B(), bNext = S.years[String(Y + 1)];
+  /* 1. Afdragsfrihed der udløber */
+  Object.keys(ml).forEach(id => { const m = ml[id] || {}; if (!/^\d{4}-\d{2}-\d{2}$/.test(m.afdragsfriTil || '')) return;
+    const endY = +m.afdragsfriTil.slice(0, 4), parts = (m.parts || []).filter(x => x.afdragsfri), monthsLeft = (endY - Y) * 12 + (12 - new Date().getMonth());
+    const facts = [`Afdragsfriheden${parts.length ? ' på ' + parts.map(x => x.name).join(' og ') : ''} udløber <b>${dkDate(m.afdragsfriTil)}</b>.`], ask = [];
+    let extra = 0; parts.forEach(x => { const rest = +x.rest || +x.hovedstol || 0, k = +x.kupon, yrs = (+x.udlob || 0) - endY; if (!rest || !k || yrs <= 0) return;
+      const io = rest * k / 100 / 12, an = annuityMo(rest, k, yrs); extra += an - io;
+      facts.push(`${esc(x.name)}: restgæld ca. ${kr(rest)} til ${pctS(k)} med udløb ${esc(x.udlob)}. Rente nu ca. ${kr(io)}/md. Med afdrag fra ${endY + 1} bliver ydelsen ca. <b>${kr(an)}/md</b> (før skat og uden bidrag).`); });
+    if (extra) facts.push(`Det er ca. <b>${kr(extra)} mere om måneden</b> – ${kr(extra * 12)} om året. Afdrag giver ikke rentefradrag.`);
+    ask.push(`Kan vi få en ny afdragsfri periode${parts.length ? ' på ' + parts.map(x => x.name).join(' og ') : ''}, og hvad kræver det (belåningsgrad, vurdering af huset, kreditvurdering)?`,
+      'Ændrer bidragssatsen sig, hvis vi fortsætter afdragsfrit – og hvad koster det samlet set?',
+      `Hvad bliver ydelsen præcist, hvis afdragene starter i ${endY + 1}? Hvilke muligheder er der for at gøre stigningen mindre?`,
+      'Hvornår skal en ny aftale senest være på plads, og hvad koster det at lave den?');
+    topics.push({id: 'io', title: 'Realkredit: afdragsfriheden udløber', facts, ask});
+    if (monthsLeft <= 24) why.push(`afdragsfriheden udløber ${dkDate(m.afdragsfriTil)}`); });
+  /* 2. Omlægning – lån med høj kupon i forhold til markedet, eller Claudes tjek siger "overvej" */
+  Object.keys(ml).forEach(id => { const m = ml[id] || {}; const hi = (m.parts || []).filter(x => fast && +x.kupon - fast >= 0.4);
+    if (!hi.length && ck.verdict !== 'overvej') return;
+    const facts = hi.map(x => `${esc(x.name)}: ${pctS(x.kupon)}, restgæld ca. ${kr(+x.rest || 0)}${x.kurs ? `, kurs ${String(x.kurs).replace('.', ',')}` : ''}.`);
+    if (fast) facts.push(`Nye 30-årige fastforrentede lån koster ca. ${pctS(fast)}${ck.date ? ` (Claudes tjek ${dkDate(ck.date)})` : ''}.`);
+    topics.push({id: 'omlaeg', title: 'Realkredit: kan det betale sig at lægge om?', facts,
+      ask: ['Vil I lave en omlægningsberegning med omkostninger, kurstab og ydelse før og efter?', 'Ved hvilken rente kan det betale sig for os at lægge om?', 'Kan I give besked, når det bliver aktuelt (renteovervågning)?']});
+    if (ck.verdict === 'overvej') why.push('Claudes realkredit-tjek foreslår at undersøge en omlægning'); });
+  /* 3. Kassekredit */
+  const cr = creditAmt();
+  if (cr){ const rate = creditRate(), facts = [`Ramme ${kr(cr)}${rate != null ? ` til ${pctS(rate)}` : ''}.`];
+    let heavy = false;
+    [bNow, bNext].filter(Boolean).forEach(b => { const c = calc(b), neg = c.end.filter(v => v < 0).length, ip = creditInterestPlan(b), cost = ip ? ip.tot : creditCost(c);
+      facts.push(`${esc(b.year)}: ${neg ? `i minus ${neg} måned${neg > 1 ? 'er' : ''}, laveste saldo ${kr(c.min)} i ${MONL[c.minM]}` : 'ikke i minus'}${cost ? `, renter ca. ${kr(cost)}` : ''}.`);
+      if (neg >= 4 || c.min < -cr * 0.6) heavy = true; });
+    topics.push({id: 'kk', title: 'Kassekredit', facts, ask: [rate != null && rate >= 8 ? `Kan renten sættes ned fra ${pctS(rate)}?` : 'Hvad er renten, og kan den sættes ned?', 'Hvad koster det, hvis vi kommer over rammen (tillæg ved overtræk)?', 'Er der gebyr for rammen – og passer størrelsen til, hvordan vi bruger den?']});
+    if (heavy) why.push('kassekreditten bruges meget'); }
+  /* 4. Øvrige lån */
+  const lb = bNext || bNow, loans = lb ? allLines(lb, (l, c) => c.type === 'loan' && sum(l.amounts) > 0) : [];
+  if (loans.length) topics.push({id: 'laan', title: 'Øvrige lån', facts: loans.map(({l}) => `${esc(l.name)} – ${kr(sum(l.amounts))} i ${esc(lb.year)}${l.endDate ? `, sidste betaling ${esc(fmtYMs(l.endDate))}` : ''}.`),
+    ask: ['Hvad er restgælden, og hvad koster det at indfri før tid?', 'Kan det betale sig at indfri med opsparing, eller er der en billigere måde at finansiere lånene på?']});
+  /* 5. Opsparing */
+  const sv = lb ? allLines(lb, (l, c) => c.type === 'savings' && sum(l.amounts) > 0) : [];
+  if (sv.length) topics.push({id: 'opsp', title: 'Opsparing og indlånsrente', facts: [`Der overføres ${kr(sv.reduce((t, {l}) => t + sum(l.amounts), 0))} til opsparing i ${esc(lb.year)}: ${sv.map(({l}) => esc(l.name.replace(/^overført til /i, ''))).join(', ')}.`],
+    ask: ['Hvilken rente får vi på opsparingskontiene – og findes der en bedre konto til buffer, ferie og efterskole?', 'Kan en del bindes til højere rente uden at gå ud over det, vi skal bruge i år?']});
+  /* 6. Børneopsparing – kun som mulighed */
+  const kids = kidSaveRows().filter(r => r.has && (r.s.rate == null || r.s.rate === ''));
+  if (kids.length) topics.push({id: 'ks', title: 'Børneopsparing (hvis I vil)', facts: kids.map(r => `${esc(r.k.name)}: saldo ${kr(+r.s.bal || 0)}.`), ask: ['Hvad er renten på børneopsparingerne, og hvilke bindingsmuligheder er der?']});
+  const met = (S.hh || {}).bankMeet || '', recent = met && addMonthsStr(met, 12) > today;
+  return {topics, why, met, recent, due: why.length > 0 && !recent};
+}
+function fmtYMs(s){ const p = ymParse(s); return p ? MONL[p.m] + ' ' + p.y : String(s); }
+function bankBriefText(bb){
+  const strip = h => String(h).replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+  return 'Oplæg til møde med banken\n' + bb.topics.map((t, i) => `\n${i + 1}. ${t.title}\n` + t.facts.map(f => '- ' + strip(f)).join('\n') + '\nSpørgsmål:\n' + t.ask.map(a => '- ' + strip(a)).join('\n')).join('\n') +
+    '\n\nHav med: seneste årsoversigt fra realkreditinstituttet, budget for næste år og seneste årsopgørelse fra SKAT.\n';
+}
+function bankCard(){
+  const bb = bankBrief(); if (!bb.topics.length) return '';
+  const notes = (S.hh || {}).bankNotes || '';
+  return `<div class="card" id="bankCard"><h2>Oplæg til bankmøde ${bb.due ? '<span class="badge warn stb">godt tidspunkt nu</span>' : bb.met ? `<span class="hint">sidste møde ${esc(dkDate(bb.met))}</span>` : ''}</h2>
+    <p class="muted" style="margin:0 0 6px;font-size:13px">${bb.due ? 'Det giver mening at tale med banken nu: ' + esc(bb.why.join(', ')) + '.' : 'Dagsorden og spørgsmål ud fra det, appen ved om jeres lån, kassekredit og opsparing. Appen siger til, når det er et godt tidspunkt at booke et møde.'} Bankforsikringerne hører til lånene og er ikke med.</p>
+    <details class="fold" id="bankFold"${bb.due ? ' open' : ''}><summary>Se oplægget (${bb.topics.length} punkter)</summary>
+    ${bb.topics.map((t, i) => `<div class="box" style="margin-top:8px"><h4 style="margin:0 0 4px">${i + 1}. ${esc(t.title)}</h4><ul style="margin:0 0 6px;padding-left:20px;font-size:13.5px">${t.facts.map(f => `<li>${f}</li>`).join('')}</ul>
+      <div class="muted" style="font-size:12.5px;margin:0 0 2px">Spørg banken:</div><ul style="margin:0;padding-left:20px;font-size:13.5px">${t.ask.map(a => `<li>${esc(a)}</li>`).join('')}</ul></div>`).join('')}
+    <p class="muted" style="font-size:12.5px;margin:8px 0 0">Hav med: seneste årsoversigt fra realkreditinstituttet, budget for næste år og seneste årsopgørelse fra SKAT. Tallene er appens skøn – bed banken om præcise beregninger.</p>
+    <label class="field" style="margin-top:10px">Noter fra mødet<textarea class="inp" id="bankNotes" rows="3" placeholder="Hvad aftalte I?">${esc(notes)}</textarea></label>
+    <div class="inline" style="margin-top:8px"><button class="btn small" data-act="bankCopy">Kopiér oplægget</button><button class="btn small ghost" data-act="bankMet">Mødet er holdt</button></div></details></div>`;
+}
 /* ---------- Bilerne: pris pr. md/km, syn, billån ---------- */
 const nrm = s => String(s || '').toLowerCase().replace(/[^a-z0-9æøå]/g, '');
 function carList(){
@@ -2780,7 +2853,7 @@ function vSavings(){
   </div>`;
   const all = items.concat(manual.map(([id, st]) => ({id, icon: '✍', title: st.title, text: st.text || '', pot: st.pot || null, manual: true})));
   const closed = it => ['gennemfoert', 'droppet'].includes((S.sv.items[it.id] || {}).status), op = all.filter(it => !closed(it)), cl = all.filter(closed);
-  h += loanCard() + wealthCard();
+  h += loanCard() + bankCard() + wealthCard();
   h += `<div class="card"><h2>Forslag til ${esc(S.year)}${cl.length ? ` <span class="hint">${op.length} åbne</span>` : ''}</h2>${op.map(it => svRow(it)).join('') || '<p class="muted">Ingen åbne forslag lige nu – flot!</p>'}
     ${cl.length ? `<details class="fold" style="margin-top:10px"><summary>Gennemførte og ikke relevante (${cl.length})</summary>${cl.map(it => svRow(it)).join('')}</details>` : ''}
     <div style="padding-top:12px"><button class="btn small" data-act="addSv">+ Tilføj egen besparelse</button></div></div>`;
@@ -3580,6 +3653,8 @@ const ACTS = {
   clearFlt(){ S.f = {q: '', cat: '', kind: '', m: S.f.m}; render(); },
   recMonth(t){ S.recMonth = +t.dataset.m; render(); },
   toggleZero(t){ const k = t.dataset.k; hideZero[k] = !hideZero[k]; store.set('budget.hideZero.v2', JSON.stringify(hideZero)); render(); },
+  async bankCopy(){ const txt = bankBriefText(bankBrief()); try { await navigator.clipboard.writeText(txt); toast('Oplægget er kopieret ✓'); } catch (e){ toast('Kunne ikke kopiere'); } },
+  bankMet(){ S.hh.bankMeet = todayStr(); saveHH(); render(); toast('Noteret – appen minder jer om et nyt møde, når der er grund til det'); },
   recMark(){ const b = B(), m = curRecMonth(b); b.rec = b.rec || Array(12).fill(false); b.rec[m] = true; const d = new Date(); b.reconciled = d.getDate() + '. ' + MONL[d.getMonth()] + ' ' + d.getFullYear(); saveYear(); S.recMonth = Math.min(11, m + 1); render(); window.scrollTo(0, 0); toast(MONL[m][0].toUpperCase() + MONL[m].slice(1) + ' er afstemt ✓'); },
   recOpen(){ const b = B(), m = curRecMonth(b); if (b.rec) b.rec[m] = false; saveYear(); render(); },
   recRest(t){ const b = B(), l = findLine(t.dataset.c, t.dataset.l), m = +t.dataset.m; if (!l) return; const v = +l.amounts[m] || 0; let n = 0;

@@ -222,7 +222,7 @@ const ICONS = {
   besparelser:'<path d="M12 3v18M16.5 7.5c-.8-1.3-2.5-2-4.5-2-2.5 0-4.5 1.3-4.5 3.2 0 4.3 9 2.3 9 6.6 0 1.9-2 3.2-4.5 3.2-2.1 0-3.9-.8-4.7-2.2" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"/>',
   forsikringer:'<path d="M12 3l7.5 3v5.5c0 4.6-3.2 8.3-7.5 9.5-4.3-1.2-7.5-4.9-7.5-9.5V6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 12l2 2 4-4" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',
   afstem:'<path d="M9 5h10M9 12h10M9 19h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/><path d="M3.5 5l1.5 1.5L7.5 4M3.5 12l1.5 1.5 2.5-2.5M3.5 19l1.5 1.5 2.5-2.5" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',
-  dagligvarer:'<path d="M3.5 5h2.2l2.1 10.2a1.5 1.5 0 0 0 1.5 1.2h7.9a1.5 1.5 0 0 0 1.5-1.1L20.5 8H6.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="9.8" cy="20" r="1.3" fill="currentColor"/><circle cx="17" cy="20" r="1.3" fill="currentColor"/>',
+  dagligvarer:'<rect x="6.5" y="3" width="11" height="3.2" rx="1" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M7.5 6.2C6 7.4 5 8.9 5 10.8v7.7A2.5 2.5 0 0 0 7.5 21h9a2.5 2.5 0 0 0 2.5-2.5v-7.7c0-1.9-1-3.4-2.5-4.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><rect x="8.5" y="11.5" width="7" height="4.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.6"/>',
   el:'<path d="M13 2.5L5 13.5h6l-1 8 8-11h-6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>',
   ideer:'<path d="M6 3h9l3 3v15H6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 16l6-6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="9.5" cy="10.5" r="1.1" fill="currentColor"/><circle cx="14.5" cy="15.5" r="1.1" fill="currentColor"/>'
 };
@@ -367,33 +367,46 @@ function wheel(b, c){
 }
 function topExp(b, m, n = 3){ return allLines(b, (l, c) => c.type !== 'income').map(({l}) => ({n: l.name, v: +l.amounts[m] || 0})).filter(x => x.v > 0).sort((a, b2) => b2.v - a.v).slice(0, n); }
 const bufferAmt = () => +(S.hh && S.hh.buffer) || 5000;
+/* Kassekredit: saldoen må gå i minus ned til -kredit + luft (bufferen er så den luft, der altid skal være fri) */
+const creditAmt = () => Math.max(0, +(S.hh && S.hh.credit) || 0);
+const creditRate = () => { const r = S.hh && S.hh.creditRate; return r != null && r !== '' && isFinite(+r) ? +r : null; };
+const floorAmt = () => bufferAmt() - creditAmt();
+const freeTxt = min => kr(Math.max(0, min + creditAmt())) + ' fri på kassekreditten';
+function creditCost(c){ const r = creditRate(); if (r == null) return null; return Math.round(c.end.reduce((t, v) => t + Math.max(0, -v), 0) * r / 100 / 12); }
 function bufferPlan(b, c){
   const buf = bufferAmt(), ny = S.years[String(+b.year + 1)];
   /* Hvor langt under startsaldoen når næste år (eller samme profil som i år, hvis næste år ikke findes)? */
   let rel, relM, relY;
   if (ny){ const c1 = calc(ny), st = startOf(ny); rel = c1.min - st; relM = c1.minM; relY = +b.year + 1; }
   else { rel = c.min - startOf(b); relM = c.minM; relY = +b.year + 1; }
-  const keep = Math.max(0, Math.ceil((buf - Math.min(0, rel)) / 1000) * 1000), move = Math.floor((c.endBal - keep) / 1000) * 1000;
+  /* Med kassekredit flyttes kun penge, der ikke skaber minus næste år – renten på kreditten er højere end opsparingens afkast */
+  const keep = Math.max(0, Math.ceil(((creditAmt() ? 0 : buf) - Math.min(0, rel)) / 1000) * 1000), move = Math.floor((c.endBal - keep) / 1000) * 1000;
   return {buf, keep, move, relM, relY, est: !ny};
 }
 function bufferCard(b, c){
   const pl = bufferPlan(b, c), exp = c.expT, pct = exp ? c.res / exp * 100 : 0, lo = Math.round(exp * 0.01 / 1000) * 1000, hi = Math.round(exp * 0.02 / 1000) * 1000;
-  const short = pl.buf - c.min, rc = recCount(b);
+  const cr = creditAmt(), fl = floorAmt(), short = fl - c.min, rc = recCount(b), negN = c.end.filter(v => v < 0).length, cost = cr ? creditCost(c) : null;
   const resTxt = c.res < 0 ? `<span class="st-crit">${kr(c.res)}</span> – året skal gå i plus` : pct < 1 ? `+${kr(c.res)} (${pct.toFixed(1).replace('.', ',')} % af udgifterne) – lidt lavt` : pct <= 3 ? `<span class="st-good">+${kr(c.res)} (${pct.toFixed(1).replace('.', ',')} %) ✓</span>` : `+${kr(c.res)} (${pct.toFixed(1).replace('.', ',')} %) – højere end nødvendigt`;
-  return `<div class="card"><h2 style="display:flex;gap:8px;align-items:center"><span style="flex:1">Buffer på budgetkontoen</span><button class="btn small ghost" data-act="bufferEdit">Ret buffer</button></h2>
-    <div class="tiles t3">${tile('Laveste saldo', `<span class="${c.min < pl.buf ? (c.min < 0 ? 'st-crit' : '') : 'st-good'}">${kr(c.min)}</span>`, 'i ' + MONL[c.minM] + ' · mål mindst ' + kr(pl.buf))}${tile('Årets resultat', `<span class="${c.res < 0 ? 'st-crit' : ''}">${c.res >= 0 ? '+' : ''}${kr(c.res)}</span>`, 'anbefalet 1–2 %: ' + kr(lo) + '–' + kr(hi))}${tile('Saldo ultimo december', kr(c.endBal), pl.move > 0 ? 'heraf kan ca. ' + kr(pl.move) + ' flyttes' : 'skal blive stående')}</div>
+  return `<div class="card"><h2 style="display:flex;gap:8px;align-items:center"><span style="flex:1">${cr ? 'Buffer og kassekredit' : 'Buffer på budgetkontoen'}</span><button class="btn small ghost" data-act="bufferEdit">${cr ? 'Ret' : 'Ret buffer'}</button></h2>
+    <div class="tiles t3">${tile('Laveste saldo', `<span class="${c.min < fl ? 'st-crit' : c.min < 0 ? '' : 'st-good'}">${kr(c.min)}</span>`, 'i ' + MONL[c.minM] + (cr ? ' · ' + freeTxt(c.min) : ' · mål mindst ' + kr(pl.buf)))}${tile('Årets resultat', `<span class="${c.res < 0 ? 'st-crit' : ''}">${c.res >= 0 ? '+' : ''}${kr(c.res)}</span>`, 'anbefalet 1–2 %: ' + kr(lo) + '–' + kr(hi))}${tile('Saldo ultimo december', kr(c.endBal), pl.move > 0 ? 'heraf kan ca. ' + kr(pl.move) + ' flyttes' : 'skal blive stående')}</div>
     <p style="margin:0 0 6px;font-size:14px"><b>Resultat:</b> ${resTxt}.</p>
     ${short > 0 && !isRec(b, c.minM) ? (() => { const from = Math.max(0, (b.rec || []).findIndex(x => !x)), n = c.minM - from + 1, per = Math.ceil(short / Math.max(1, n) / 10) * 10;
-      return `<div class="banner warn">Saldoen kommer ned på <b>${kr(c.min)}</b> i ${MONL[c.minM]} – ${kr(short)} under bufferen på ${kr(pl.buf)}. Det kan dækkes ved at hæve de faste overførsler med ca. <b>${kr(per)}/md i alt</b> i ${n > 1 ? MONL[from] + '–' + MONL[c.minM] : MONL[c.minM]}, eller ved at lade lidt mere stå på kontoen ved årsskiftet.</div>`; })() : ''}
-    <p style="margin:0;font-size:14px"><b>Ved årets udgang${rc < 12 ? ' (prognose)' : ''}:</b> ${pl.move > 0 ? `Behold ca. <b>${kr(pl.keep)}</b> som startsaldo for ${pl.relY}, så saldoen ikke kommer under ${kr(pl.buf)} i ${MONL[pl.relM]} ${pl.relY}. De resterende ca. <b>${kr(pl.move)}</b> kan flyttes til opsparing (fx buffer eller ferie).` : `Lad hele saldoen stå – der skal ca. ${kr(pl.keep)} til for at komme igennem ${MONL[pl.relM]} ${pl.relY} med ${kr(pl.buf)} i buffer.`}${pl.est ? ` <span class="muted">(Skønnet ud fra ${esc(b.year)}, da budget ${pl.relY} ikke findes endnu.)</span>` : ''}</p>
+      return `<div class="banner warn">Saldoen kommer ned på <b>${kr(c.min)}</b> i ${MONL[c.minM]} – ${cr ? `så er der kun ${freeTxt(c.min)}, og I vil have mindst ${kr(pl.buf)} luft` : `${kr(short)} under bufferen på ${kr(pl.buf)}`}. Det kan dækkes ved at hæve de faste overførsler med ca. <b>${kr(per)}/md i alt</b> i ${n > 1 ? MONL[from] + '–' + MONL[c.minM] : MONL[c.minM]}, eller ved at lade lidt mere stå på kontoen ved årsskiftet.</div>`; })() : ''}
+    ${cr ? `<p style="margin:0 0 6px;font-size:14px"><b>Kassekredit:</b> ${kr(cr)}${c.min < 0 ? ` – saldoen er i minus i ${negN} måned${negN > 1 ? 'er' : ''} og kommer ned på ${kr(c.min)} i ${MONL[c.minM]}. Det er helt i orden${cost != null ? `; renten koster ca. <b>${kr(cost)}</b> i ${esc(b.year)} ved ${String(creditRate()).replace('.', ',')} %` : ' – minus koster renter på kassekreditten (skriv renten under Ret, så regner appen prisen ud)'}.` : ' – saldoen kommer ikke i minus i år.'}</p>` : ''}
+    <p style="margin:0;font-size:14px"><b>Ved årets udgang${rc < 12 ? ' (prognose)' : ''}:</b> ${pl.move > 0 ? `Behold ca. <b>${kr(pl.keep)}</b> som startsaldo for ${pl.relY}, så saldoen ${cr ? `ikke går i minus i ${MONL[pl.relM]} ${pl.relY} (minus på kassekreditten koster mere i renter, end opsparingen giver)` : `ikke kommer under ${kr(fl)} i ${MONL[pl.relM]} ${pl.relY}`}. De resterende ca. <b>${kr(pl.move)}</b> kan flyttes til opsparing (fx buffer eller ferie).` : `Lad hele saldoen stå – der skal ca. ${kr(pl.keep)} til for at komme igennem ${MONL[pl.relM]} ${pl.relY} ${cr ? 'uden minus' : 'med ' + kr(pl.buf) + ' i buffer'}. ${cr ? 'Kassekreditten tager de måneder, hvor det ikke rækker.' : ''}`}${pl.est ? ` <span class="muted">(Skønnet ud fra ${esc(b.year)}, da budget ${pl.relY} ikke findes endnu.)</span>` : ''}</p>
     ${(sp => sp ? `<div class="banner ${sp.done ? '' : 'warn'}" style="margin-top:8px">${sp.done ? '✓' : '🏦'} ${kr(sp.amt)} er lagt ind som flyttet til ${esc(sp.to)} (${MONL[sp.tm]} ${sp.ty})${sp.done ? ' og overført i banken.' : ` – <b>husk overførslen i banken</b>. <button class="btn small primary" data-act="surplusDone" data-y="${esc(b.year)}">Gjort ✓</button>`}</div>` : pl.move >= 1000 ? `<div style="margin-top:8px"><button class="btn small primary" data-act="surplusMove" data-y="${esc(b.year)}">Flyt ${kr(pl.move)} til opsparing…</button></div>` : '')((S.hh.surplus || {})[b.year])}
     <p class="muted" style="font-size:12.5px;margin:6px 0 0">Sænk først de faste overførsler, hvis der er overskud ud over bufferen to år i træk – priserne stiger som regel året efter.</p></div>`;
 }
 function bufferModal(){
-  openModal(`<h2>Buffer på budgetkontoen</h2><p class="muted" style="margin:0 0 10px">Saldoen bør ikke komme under dette beløb i årets tungeste måned. Bruges til at beregne, hvor meget af et overskud der kan flyttes.</p>
-    <label class="field">Buffer (kr)<input class="inp num" id="bfAmt" inputmode="decimal" value="${fmt(bufferAmt())}"></label>
+  const rt = creditRate();
+  openModal(`<h2>Buffer og kassekredit</h2><p class="muted" style="margin:0 0 10px">Har budgetkontoen en kassekredit, må saldoen gerne gå i minus. Bufferen er så den luft, der altid skal være fri på kreditten. Uden kassekredit er bufferen det mindste, saldoen bør være.</p>
+    <div class="row2"><label class="field">Kassekredit (kr)<input class="inp num" id="bfCr" inputmode="decimal" value="${creditAmt() ? fmt(creditAmt()) : ''}" placeholder="0 = ingen"></label>
+    <label class="field">Rente på kassekredit (%)<input class="inp num" id="bfRt" inputmode="decimal" value="${rt != null ? String(rt).replace('.', ',') : ''}" placeholder="valgfri"></label></div>
+    <label class="field" style="margin-top:6px">Buffer / luft (kr)<input class="inp num" id="bfAmt" inputmode="decimal" value="${fmt(bufferAmt())}"></label>
     <div class="acts"><span class="sp"></span><button class="btn" data-act="close">Annuller</button><button class="btn primary" data-act="bfSave">Gem</button></div>`, () => {
-    MODAL_ACTS = { bfSave(){ const v = parseNum($('#bfAmt').value); if (isNaN(v) || v < 0) return; S.hh = Object.assign({}, S.hh, {buffer: Math.round(v)}); saveHH(); closeModal(); render(); toast('Buffer gemt ✓'); } };
+    MODAL_ACTS = { bfSave(){ const v = parseNum($('#bfAmt').value), cs = $('#bfCr').value.trim(), rs = $('#bfRt').value.trim(), cv = cs ? parseNum(cs) : 0, rv = rs ? parseNum(rs) : null;
+      if (isNaN(v) || v < 0 || isNaN(cv) || cv < 0 || (rv != null && (isNaN(rv) || rv < 0))) return;
+      S.hh = Object.assign({}, S.hh, {buffer: Math.round(v), credit: Math.round(cv), creditRate: rv}); saveHH(); closeModal(); render(); toast('Gemt ✓'); } };
   });
 }
 /* Hvilket år skal et overskud flyttes for? December i år, eller januar–februar for sidste år */
@@ -402,7 +415,7 @@ function surplusModal(y){
   const b = S.years[y]; if (!b) return; const pl = bufferPlan(b, calc(b));
   const ny = S.years[String(+y + 1)], ty0 = !isRec(b, 11) || !ny ? String(y) : String(+y + 1), tm0 = ty0 === String(y) ? 11 : 0;
   const savs = yy => allLines(S.years[yy], (l, c) => c.type === 'savings' && !l.oneOff).map(x => x.l.name);
-  openModal(`<h2>Flyt overskud til opsparing</h2><p class="muted" style="margin:0 0 10px">Saldoen ultimo december ${esc(y)} er ca. ${kr(calc(b).endBal)}. Der skal blive ca. ${kr(pl.keep)} stående, så bufferen på ${kr(pl.buf)} holder i ${MONL[pl.relM]} ${pl.relY}.</p>
+  openModal(`<h2>Flyt overskud til opsparing</h2><p class="muted" style="margin:0 0 10px">Saldoen ultimo december ${esc(y)} er ca. ${kr(calc(b).endBal)}. Der skal blive ca. ${kr(pl.keep)} stående, så ${creditAmt() ? 'saldoen ikke går i minus' : 'bufferen på ' + kr(pl.buf) + ' holder'} i ${MONL[pl.relM]} ${pl.relY}.</p>
     <div class="row2"><label class="field">Beløb (kr)<input class="inp num" id="spAmt" inputmode="decimal" value="${fmt(Math.max(0, pl.move))}"></label>
     <label class="field">Til opsparing<select class="inp" id="spTo">${savs(ty0).map(n => `<option>${esc(n)}</option>`).join('')}</select></label></div>
     <div class="row2" style="margin-top:8px"><label class="field">Budgetår<select class="inp" id="spY">${[String(y), ny ? String(+y + 1) : null].filter(Boolean).map(v => `<option ${v === ty0 ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
@@ -488,7 +501,7 @@ function yearEndCard(){
 }
 function saldoSummary(b, c){
   const neg = c.end.map((v, m) => v < 0 ? m : -1).filter(m => m >= 0), big = topExp(b, c.minM);
-  return `<p style="margin:-4px 0 8px;font-size:13.5px;color:var(--ink-2)">Laveste saldo <b class="${c.min < 0 ? 'st-crit' : ''}">${kr(c.min)}</b> i ${MONL[c.minM]}${big.length ? ` (bl.a. ${big.map(x => esc(x.n) + ' ' + fmt(x.v)).join(', ')})` : ''}. ${neg.length ? `<b>${neg.length} måned${neg.length > 1 ? 'er' : ''} i overtræk</b>: ${neg.map(m => MON[m]).join(', ')}.` : 'Ingen måneder i overtræk.'}</p>`;
+  return `<p style="margin:-4px 0 8px;font-size:13.5px;color:var(--ink-2)">Laveste saldo <b class="${c.min < floorAmt() || (!creditAmt() && c.min < 0) ? 'st-crit' : ''}">${kr(c.min)}</b> i ${MONL[c.minM]}${big.length ? ` (bl.a. ${big.map(x => esc(x.n) + ' ' + fmt(x.v)).join(', ')})` : ''}. ${neg.length ? (creditAmt() ? `${neg.length} måned${neg.length > 1 ? 'er' : ''} i minus på kassekreditten (${neg.map(m => MON[m]).join(', ')}) – laveste ${freeTxt(c.min)}.` : `<b>${neg.length} måned${neg.length > 1 ? 'er' : ''} i overtræk</b>: ${neg.map(m => MON[m]).join(', ')}.`) : 'Ingen måneder i minus.'}</p>`;
 }
 function niceMax(v){ if (v <= 0) return 1; const p = Math.pow(10, Math.floor(Math.log10(v))); const n = v / p; return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * p; }
 const tick = v => Math.abs(v) >= 10000 ? (v / 1000).toString().replace('.', ',') + 'K' : fmt(v);
@@ -509,7 +522,7 @@ function drawCharts(){
       const r = Math.min(4, hgt);
       const top = neg ? y0 : y1;
       const path = neg ? `M${x},${top} h${barW} v${hgt - r} q0,${r} -${r},${r} h-${barW - 2 * r} q-${r},0 -${r},-${r} z` : `M${x},${top + hgt} v-${hgt - r} q0,-${r} ${r},-${r} h${barW - 2 * r} q${r},0 ${r},${r} v${hgt - r} z`;
-      s += `<path d="${path}" fill="${neg ? 'var(--crit)' : 'var(--s1)'}" ${m === c.minM && v < hi ? 'stroke="var(--ink)" stroke-width="1.5"' : ''}/>`;
+      s += `<path d="${path}" fill="${neg ? (creditAmt() && v >= floorAmt() ? 'var(--warn)' : 'var(--crit)') : 'var(--s1)'}" ${m === c.minM && v < hi ? 'stroke="var(--ink)" stroke-width="1.5"' : ''}/>`;
       if (neg) s += `<text x="${cx}" y="${y0 - 5}" text-anchor="middle" style="fill:var(--ink-2);font-weight:600">${narrow ? tick(v) : fmt(v)}</text>`;
       s += `<text x="${cx}" y="${H - 6}" text-anchor="middle">${narrow ? MON[m][0] : MON[m]}</text>`;
       s += `<rect x="${L + bw * m}" y="${T}" width="${bw}" height="${H - T - Bm}" fill="transparent" data-tip="<b>${MONL[m]}</b>${m === c.minM ? ' · laveste' : ''}<br>Saldo ultimo: ${kr(v)}${isRec(b, m) ? ' ✓ afstemt' : ''}<br>Indtægter: ${kr(c.inc[m])}<br>Udgifter: ${kr(c.exp[m])}${topExp(b, m).map(x => '<br>· ' + esc(x.n) + ' ' + fmt(x.v)).join('')}"/>`;
@@ -684,15 +697,15 @@ function autoDraft(){
   toast(`Udkast til budget ${ny} er lavet – gennemse det under ${ny}`); softRender();
 }
 function saldoCheck(nb){
-  if (!nb) return null; const c = calc(nb), buf = bufferAmt(), tl = incTransfers(nb), persons = Math.max(1, tl.length), need = buf - c.min;
-  if (need <= 0) return {ok: true, min: c.min, minM: c.minM, buf};
-  return {ok: false, min: c.min, minM: c.minM, buf, need, persons, tl, per: Math.ceil(need / (c.minM + 1) / persons / 50) * 50};
+  if (!nb) return null; const c = calc(nb), buf = bufferAmt(), cr = creditAmt(), tl = incTransfers(nb), persons = Math.max(1, tl.length), need = floorAmt() - c.min;
+  if (need <= 0) return {ok: true, min: c.min, minM: c.minM, buf, cr};
+  return {ok: false, min: c.min, minM: c.minM, buf, cr, need, persons, tl, per: Math.ceil(need / (c.minM + 1) / persons / 50) * 50};
 }
 function saldoCheckHtml(b){
   const sc = saldoCheck(b); if (!sc) return '';
-  if (sc.ok) return `<div class="st-good" style="font-size:13.5px;flex-basis:100%">✓ Laveste saldo i ${esc(b.year)}: <b>${kr(sc.min)}</b> i ${MONL[sc.minM]} – bufferen på ${kr(sc.buf)} holder.</div>`;
+  if (sc.ok) return `<div class="st-good" style="font-size:13.5px;flex-basis:100%">✓ Laveste saldo i ${esc(b.year)}: <b>${kr(sc.min)}</b> i ${MONL[sc.minM]} – ${sc.cr ? (sc.min < 0 ? 'inden for kassekreditten (' + freeTxt(sc.min) + ')' : 'kommer ikke i minus') : 'bufferen på ' + kr(sc.buf) + ' holder'}.</div>`;
   const who = sc.tl.map(l => esc(l.name.replace(/^overf(ø|oe)rt fra\s*/i, ''))).join(' og ');
-  return `<div style="font-size:13.5px;flex-basis:100%;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:240px">⚠ Laveste saldo i ${esc(b.year)}: <b class="${sc.min < 0 ? 'st-crit' : ''}">${kr(sc.min)}</b> i ${MONL[sc.minM]} – under bufferen på ${kr(sc.buf)}. ${sc.tl.length ? `Hæv overførslen med <b>${kr(sc.per)} pr. person</b>${who ? ' (' + who + ')' : ''} i ${sc.minM ? 'januar–' + MONL[sc.minM] : 'januar'}, så holder bufferen hele året. Det giver ${kr(sc.per * sc.persons * (sc.minM + 1))} mere på budgetkontoen.` : ''}</span>${sc.tl.length ? `<button class="btn small" data-act="saldoRaise" data-y="${esc(b.year)}">Læg forhøjelsen ind</button>` : ''}</div>`;
+  return `<div style="font-size:13.5px;flex-basis:100%;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:240px">⚠ Laveste saldo i ${esc(b.year)}: <b class="${sc.min < floorAmt() ? 'st-crit' : ''}">${kr(sc.min)}</b> i ${MONL[sc.minM]} – ${sc.cr ? 'kun ' + freeTxt(sc.min) + ' (I vil have ' + kr(sc.buf) + ' luft)' : 'under bufferen på ' + kr(sc.buf)}. ${sc.tl.length ? `Hæv overførslen med <b>${kr(sc.per)} pr. person</b>${who ? ' (' + who + ')' : ''} i ${sc.minM ? 'januar–' + MONL[sc.minM] : 'januar'}, så holder bufferen hele året. Det giver ${kr(sc.per * sc.persons * (sc.minM + 1))} mere på budgetkontoen.` : ''}</span>${sc.tl.length ? `<button class="btn small" data-act="saldoRaise" data-y="${esc(b.year)}">Læg forhøjelsen ind</button>` : ''}</div>`;
 }
 function draftBanner(b){
   if (!b || !b.draft) return '';
@@ -1806,7 +1819,7 @@ function reminderItems(b){
   for (const x of childEvents(b)) if (x.y === +b.year + 1 && x.hit && !knownChange(x.hit.l, x.y) && x.ev !== 'stop' && (new Date().getFullYear() === +b.year)) items.push(['👧', `${x.k.name} fylder ${x.age} i ${x.y} – notér den nye ydelse`, 'act', 'childKnownR:' + x.hit.c.id + ':' + x.hit.l.id + ':' + x.ev + ':' + (x.bm != null ? x.bm + 2 : 1)]);
   { const sy = surplusYear(), rec = sy && ((S.hh.surplus || {})[sy]); const sb = sy && S.years[sy];
     if (rec && !rec.done) items.unshift(['🏦', `Husk at overføre ${kr(rec.amt)} fra budgetkontoen til ${rec.to} i banken (${MONL[rec.tm]} ${rec.ty}) – tryk Gjort, når det er overført`, 'btn', 'surplusDone|Gjort ✓|' + sy]);
-    else if (sb && !rec){ const pl = bufferPlan(sb, calc(sb)); if (pl.move >= 1000) items.unshift(['💰', `Ca. ${kr(pl.move)} af overskuddet for ${sy} kan flyttes fra budgetkontoen til opsparing – bufferen på ${kr(pl.buf)} holder stadig`, 'btn', 'surplusMove|Flyt|' + sy, 'opt']); } }
+    else if (sb && !rec){ const pl = bufferPlan(sb, calc(sb)); if (pl.move >= 1000) items.unshift(['💰', `Ca. ${kr(pl.move)} af overskuddet for ${sy} kan flyttes fra budgetkontoen til opsparing – ${creditAmt() ? 'saldoen går stadig ikke i minus' : 'bufferen på ' + kr(pl.buf) + ' holder stadig'}`, 'btn', 'surplusMove|Flyt|' + sy, 'opt']); } }
   transferAlerts().forEach(a => items.unshift(['🏦', `Ret fast overførsel i netbanken: ${a.x.l.name} ${fmt(a.c.from)} → ${fmt(a.c.to)} kr – første gang ${bankDayTxt(a.d)} (sidste bankdag i ${MONL[a.c.m]})`, 'btn', `trDone|Rettet ✓|${a.key}`]));
   { const ye = yearEndState(); if (ye && ye.left) items.push(['🗓', `Årsskifte ${ye.y} → ${ye.y + 1}: ${ye.left} punkt${ye.left > 1 ? 'er' : ''} mangler på tjeklisten`, 'act', 'goYE']); }
   { const sm = chgSummary(), st = chgStreak(); if (sm && sm.diff <= chgP().threshold && st >= 6) items.push(['⚡', `${sm.bestName} har været billigere end ${chgP().provider} ${st} måneder i træk – overvej at skifte ladeaftale`, 'href', '#el', 'opt']); }
@@ -2323,7 +2336,7 @@ function grLink(d){ const u = String((d && d.link) || ''); return /^https:\/\/[^
 function vGroceries(){
   const g = grData();
   const head = `<div class="inline" style="justify-content:space-between;align-items:flex-start;gap:10px"><div><h1>Dagligvarer</h1><p class="sub" style="margin-bottom:0">Forbrug fra Spisekammeret · <b>kun til orientering</b> – tallene indgår ikke i budget, årets resultat, afstemning eller huskeliste.</p></div>${grLink(S.pantry)}</div>`;
-  if (!g) return head + `<div class="card empty" style="margin-top:16px"><div class="big">🛒</div><p>Tallene kommer fra Spisekammeret, når der er scannet boner.</p><p class="muted" style="font-size:13px;margin:0">En planlagt opgave overfører forbruget hver uge.</p></div>`;
+  if (!g) return head + `<div class="card empty" style="margin-top:16px"><div class="big">🫙</div><p>Tallene kommer fra Spisekammeret, når der er scannet boner.</p><p class="muted" style="font-size:13px;margin:0">En planlagt opgave overfører forbruget hver uge.</p></div>`;
   const {d, ms} = g, W = grWindow(ms), M = k => ms[k] || null;
   const rows = W.map(k => { const x = M(k) || {}; const tot = grN(x.total), occ = Math.max(0, grN(x.occasions)), nor = x.normal != null ? Math.max(0, grN(x.normal)) : Math.max(0, tot - occ); return {k, x, has: !!M(k), tot, nor, occ}; });
   const withData = rows.filter(r => r.has);
@@ -3185,7 +3198,7 @@ function vIdeas(){
   const ask = find(/aktie/i), uni = find(/dsr|fagforening/i), akasse = L.filter(x => /a-kasse/i.test(x.l.name));
   const ideas = [
     ['🗓', 'Fast årsrytme', `Gennemgå budgettet i november (som nu), opret næste år med “+ Nyt år”, og indhent forsikringstilbud 2 måneder før hovedforfald. Afstem budgetkontoen hver måned – så fanger I afvigelser tidligt.`],
-    ['➕', 'Året skal gå i plus', `Overtræk i enkelte måneder er OK, men året skal samlet gå i plus. Går budgettet mere end ${fmt(DEFICIT_LIMIT)} kr i minus, viser appen hvor meget I hver skal hæve den månedlige overførsel – og kan lægge det ind med ét klik. Årets resultat lige nu: ${(c.res >= 0 ? '+' : '') + kr(c.res)}.`],
+    ['➕', 'Året skal gå i plus', `${creditAmt() ? `Minus i enkelte måneder dækkes af kassekreditten på ${kr(creditAmt())}` : 'Overtræk i enkelte måneder er OK'}, men året skal samlet gå i plus. Går budgettet mere end ${fmt(DEFICIT_LIMIT)} kr i minus, viser appen hvor meget I hver skal hæve den månedlige overførsel – og kan lægge det ind med ét klik. Årets resultat lige nu: ${(c.res >= 0 ? '+' : '') + kr(c.res)}.`],
     ['✅', 'Afstem hver måned', `Brug fanen Afstem: ret posterne til bankens tal, tjek saldoen mod banken og markér måneden som afstemt. Appen husker budgettallet, så I kan se hvor I bruger mere end planlagt.`],
     ['📈', 'Opsparingsrate', `I sparer ${kr(svT)} op om året – ${Math.round(svT / Math.max(1, c.incT) * 100)} % af indtægterne på budgetkontoen. Sæt et mål for hver opsparing (ferie, efterskole, buffer) og læg overskud ved årets udgang ind på den, der giver mest.`],
     ['🧒', 'Børneopsparing', `${kids ? `Med ${kids} børn: ` : ''}På en børneopsparing kan der indsættes op til 6.000 kr. pr. barn om året (maks. 72.000 kr. i alt), og afkastet er skattefrit. Et frivilligt tilvalg: pengene er barnets og bundet i mindst 7 år, så de kan ikke bruges til efterskolen – tjek reglerne i banken.`],

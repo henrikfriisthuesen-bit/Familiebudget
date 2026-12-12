@@ -2593,8 +2593,10 @@ function bankBrief(){
     topics.push({id: 'kk', title: 'Kassekredit', facts, ask: [rate != null && rate >= 8 ? `Kan renten sættes ned fra ${pctS(rate)}?` : 'Hvad er renten, og kan den sættes ned?', 'Hvad koster det, hvis vi kommer over rammen (tillæg ved overtræk)?', 'Er der gebyr for rammen – og passer størrelsen til, hvordan vi bruger den?']});
     if (heavy) why.push('kassekreditten bruges meget'); }
   /* 4. Øvrige lån */
-  const lb = bNext || bNow, loans = lb ? allLines(lb, (l, c) => c.type === 'loan' && sum(l.amounts) > 0) : [];
-  if (loans.length) topics.push({id: 'laan', title: 'Øvrige lån', facts: loans.map(({l}) => `${esc(l.name)} – ${kr(sum(l.amounts))} i ${esc(lb.year)}${l.endDate ? `, sidste betaling ${esc(fmtYMs(l.endDate))}` : ''}.`),
+  const lb = bNext || bNow, free = taxData().noInterest || {}, allLoans = lb ? allLines(lb, (l, c) => c.type === 'loan' && sum(l.amounts) > 0) : [];
+  const loans = allLoans.filter(({l}) => !free[l.id]), freeL = allLoans.filter(({l}) => free[l.id]);
+  const loanBtns = `<div class="muted" style="font-size:12.5px;margin-top:6px">${loans.map(({l}) => `<button class="btn small ghost" data-act="taxFree" data-l="${esc(l.id)}" data-v="1">Markér ${esc(l.name)} som rentefrit</button>`).join(' ')}${freeL.length ? `${loans.length ? '<br>' : ''}Rentefri lån er ikke med: ${freeL.map(({l}) => `${esc(l.name)} <button class="btn small ghost" data-act="taxFree" data-l="${esc(l.id)}" data-v="0">Fortryd</button>`).join(', ')}` : ''}</div>`;
+  if (loans.length) topics.push({id: 'laan', extra: loanBtns, title: 'Øvrige lån', facts: loans.map(({l}) => `${esc(l.name)} – ${kr(sum(l.amounts))} i ${esc(lb.year)}${l.endDate ? `, sidste betaling ${esc(fmtYMs(l.endDate))}` : ''}.`),
     ask: ['Hvad er restgælden, og hvad koster det at indfri før tid?', 'Kan det betale sig at indfri med opsparing, eller er der en billigere måde at finansiere lånene på?']});
   /* 5. Opsparing */
   const sv = lb ? allLines(lb, (l, c) => c.type === 'savings' && sum(l.amounts) > 0) : [];
@@ -2619,7 +2621,7 @@ function bankCard(){
     <p class="muted" style="margin:0 0 6px;font-size:13px">${bb.due ? 'Det giver mening at tale med banken nu: ' + esc(bb.why.join(', ')) + '.' : 'Dagsorden og spørgsmål ud fra det, appen ved om jeres lån, kassekredit og opsparing. Appen siger til, når det er et godt tidspunkt at booke et møde.'} Bankforsikringerne hører til lånene og er ikke med.</p>
     <details class="fold" id="bankFold"${bb.due ? ' open' : ''}><summary>Se oplægget (${bb.topics.length} punkter)</summary>
     ${bb.topics.map((t, i) => `<div class="box" style="margin-top:8px"><h4 style="margin:0 0 4px">${i + 1}. ${esc(t.title)}</h4><ul style="margin:0 0 6px;padding-left:20px;font-size:13.5px">${t.facts.map(f => `<li>${f}</li>`).join('')}</ul>
-      <div class="muted" style="font-size:12.5px;margin:0 0 2px">Spørg banken:</div><ul style="margin:0;padding-left:20px;font-size:13.5px">${t.ask.map(a => `<li>${esc(a)}</li>`).join('')}</ul></div>`).join('')}
+      <div class="muted" style="font-size:12.5px;margin:0 0 2px">Spørg banken:</div><ul style="margin:0;padding-left:20px;font-size:13.5px">${t.ask.map(a => `<li>${esc(a)}</li>`).join('')}</ul>${t.extra || ''}</div>`).join('')}
     <p class="muted" style="font-size:12.5px;margin:8px 0 0">Hav med: seneste årsoversigt fra realkreditinstituttet, budget for næste år og seneste årsopgørelse fra SKAT. Tallene er appens skøn – bed banken om præcise beregninger.</p>
     <label class="field" style="margin-top:10px">Noter fra mødet<textarea class="inp" id="bankNotes" rows="3" placeholder="Hvad aftalte I?">${esc(notes)}</textarea></label>
     <div class="inline" style="margin-top:8px"><button class="btn small" data-act="bankCopy">Kopiér oplægget</button><button class="btn small ghost" data-act="bankMet">Mødet er holdt</button></div></details></div>`;

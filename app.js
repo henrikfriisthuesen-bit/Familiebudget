@@ -373,6 +373,26 @@ const creditRate = () => { const r = S.hh && S.hh.creditRate; return r != null &
 const floorAmt = () => bufferAmt() - creditAmt();
 const freeTxt = min => kr(Math.max(0, min + creditAmt())) + ' fri på kassekreditten';
 function creditCost(c){ const r = creditRate(); if (r == null) return null; return Math.round(c.end.reduce((t, v) => t + Math.max(0, -v), 0) * r / 100 / 12); }
+/* Budgetposten "Renter" (Diverse) – renter på kassekreditten trækkes kvartalsvis (marts, juni, september, december) */
+const renterLine = b => (allLines(b, (l, c) => c.type === 'expense' && /^renter$/i.test(String(l.name).trim()))[0] || {}).l || null;
+function creditInterestPlan(b){
+  const r = creditRate(), cr = creditAmt(), rl = renterLine(b); if (r == null || !cr || !rl) return null;
+  const c = calc(b), cur = rl.amounts.map(v => +v || 0), out = cur.slice(); let removed = 0, added = 0, acc = 0;
+  let prev = c.start[0];
+  for (let m = 0; m < 12; m++){
+    removed += cur[m]; const bal = c.end[m] + removed - added;   // saldo uden den nuværende rentepost, men med de nye renter
+    const avg = (prev + bal) / 2; prev = bal;                   // gennemsnitssaldo i måneden (penge ind og ud hen over måneden)
+    if (isRec(b, m)){ added += cur[m]; acc = 0; continue; }      // afstemte måneder er faktiske tal
+    acc += Math.max(0, -avg) * r / 100 / 12;
+    if (m % 3 === 2){ out[m] = Math.round(acc); added += out[m]; acc = 0; } else out[m] = 0;
+  }
+  /* Saldoen er ofte lavere midt i måneden end ved udgangen – er sidste års faktiske renter højere, bruges de som skøn */
+  const pb = S.years[String(+b.year - 1)], pl = pb && renterLine(pb), pv = pl ? pl.amounts.map(v => +v || 0) : null, prevT = pv ? Math.round(sum(pv)) : null;
+  const calcT = sum(out); let basis = 'calc';
+  if (pv && prevT > calcT){ for (let m = 0; m < 12; m++) if (!isRec(b, m)) out[m] = Math.round(Math.max(out[m], pv[m])); basis = 'prev'; }
+  const diff = out.some((v, m) => Math.abs(v - cur[m]) >= 1), tot = sum(out), curT = sum(cur);
+  return {line: rl, cur, out, tot, curT, prevT, calcT, basis, diff: diff && Math.abs(tot - curT) >= 25};
+}
 function bufferPlan(b, c){
   const buf = bufferAmt(), ny = S.years[String(+b.year + 1)];
   /* Hvor langt under startsaldoen når næste år (eller samme profil som i år, hvis næste år ikke findes)? */
@@ -392,7 +412,8 @@ function bufferCard(b, c){
     <p style="margin:0 0 6px;font-size:14px"><b>Resultat:</b> ${resTxt}.</p>
     ${short > 0 && !isRec(b, c.minM) ? (() => { const from = Math.max(0, (b.rec || []).findIndex(x => !x)), n = c.minM - from + 1, per = Math.ceil(short / Math.max(1, n) / 10) * 10;
       return `<div class="banner warn">Saldoen kommer ned på <b>${kr(c.min)}</b> i ${MONL[c.minM]} – ${cr ? `så er der kun ${freeTxt(c.min)}, og I vil have mindst ${kr(pl.buf)} luft` : `${kr(short)} under bufferen på ${kr(pl.buf)}`}. Det kan dækkes ved at hæve de faste overførsler med ca. <b>${kr(per)}/md i alt</b> i ${n > 1 ? MONL[from] + '–' + MONL[c.minM] : MONL[c.minM]}, eller ved at lade lidt mere stå på kontoen ved årsskiftet.</div>`; })() : ''}
-    ${cr ? `<p style="margin:0 0 6px;font-size:14px"><b>Kassekredit:</b> ${kr(cr)}${c.min < 0 ? ` – saldoen er i minus i ${negN} måned${negN > 1 ? 'er' : ''} og kommer ned på ${kr(c.min)} i ${MONL[c.minM]}. Det er helt i orden${cost != null ? `; renten koster ca. <b>${kr(cost)}</b> i ${esc(b.year)} ved ${String(creditRate()).replace('.', ',')} %` : ' – minus koster renter på kassekreditten (skriv renten under Ret, så regner appen prisen ud)'}.` : ' – saldoen kommer ikke i minus i år.'}</p>` : ''}
+    ${(ip => ip ? `<p style="margin:0 0 6px;font-size:14px"><b>Posten Renter:</b> ${ip.curT ? kr(ip.curT) + ' i budgettet' : 'tom i budgettet'} · forventet ca. <b>${kr(ip.tot)}</b>${(q => q ? ' (' + q + ')' : '')(ip.out.map((v, m) => v && !isRec(b, m) ? MON[m] + ' ' + fmt(v) : '').filter(Boolean).join(', '))} ${ip.basis === 'prev' ? ` – ud fra ${+b.year - 1}, hvor renterne blev ${kr(ip.prevT)} (saldoen er lavere midt i måneden, end budgettet kan se; beregnet ud fra saldoen alene ca. ${kr(ip.calcT)})` : ` ved ${String(creditRate()).replace('.', ',')} %${ip.prevT ? ` · ${+b.year - 1}: ${kr(ip.prevT)}` : ''}`}.${ip.diff ? ` <button class="btn small" data-act="renterApply" data-y="${esc(b.year)}">Læg i posten Renter</button>` : ' ✓'}</p>` : '')(cr ? creditInterestPlan(b) : null)}
+    ${cr ? `<p style="margin:0 0 6px;font-size:14px"><b>Kassekredit:</b> ${kr(cr)}${c.min < 0 ? ` – saldoen er i minus i ${negN} måned${negN > 1 ? 'er' : ''} og kommer ned på ${kr(c.min)} i ${MONL[c.minM]}. Det er helt i orden${creditRate() != null && renterLine(b) ? ' – renterne står under Posten Renter' : cost != null ? `; renten koster ca. <b>${kr(cost)}</b> i ${esc(b.year)} ved ${String(creditRate()).replace('.', ',')} %` : ' – minus koster renter på kassekreditten (skriv renten under Ret, så regner appen prisen ud og kan fylde posten Renter)'}.` : ' – saldoen kommer ikke i minus i år.'}</p>` : ''}
     <p style="margin:0;font-size:14px"><b>Ved årets udgang${rc < 12 ? ' (prognose)' : ''}:</b> ${pl.move > 0 ? `Behold ca. <b>${kr(pl.keep)}</b> som startsaldo for ${pl.relY}, så saldoen ${cr ? `ikke går i minus i ${MONL[pl.relM]} ${pl.relY} (minus på kassekreditten koster mere i renter, end opsparingen giver)` : `ikke kommer under ${kr(fl)} i ${MONL[pl.relM]} ${pl.relY}`}. De resterende ca. <b>${kr(pl.move)}</b> kan flyttes til opsparing (fx buffer eller ferie).` : `Lad hele saldoen stå – der skal ca. ${kr(pl.keep)} til for at komme igennem ${MONL[pl.relM]} ${pl.relY} ${cr ? 'uden minus' : 'med ' + kr(pl.buf) + ' i buffer'}. ${cr ? 'Kassekreditten tager de måneder, hvor det ikke rækker.' : ''}`}${pl.est ? ` <span class="muted">(Skønnet ud fra ${esc(b.year)}, da budget ${pl.relY} ikke findes endnu.)</span>` : ''}</p>
     ${(sp => sp ? `<div class="banner ${sp.done ? '' : 'warn'}" style="margin-top:8px">${sp.done ? '✓' : '🏦'} ${kr(sp.amt)} er lagt ind som flyttet til ${esc(sp.to)} (${MONL[sp.tm]} ${sp.ty})${sp.done ? ' og overført i banken.' : ` – <b>husk overførslen i banken</b>. <button class="btn small primary" data-act="surplusDone" data-y="${esc(b.year)}">Gjort ✓</button>`}</div>` : pl.move >= 1000 ? `<div style="margin-top:8px"><button class="btn small primary" data-act="surplusMove" data-y="${esc(b.year)}">Flyt ${kr(pl.move)} til opsparing…</button></div>` : '')((S.hh.surplus || {})[b.year])}
     <p class="muted" style="font-size:12.5px;margin:6px 0 0">Sænk først de faste overførsler, hvis der er overskud ud over bufferen to år i træk – priserne stiger som regel året efter.</p></div>`;
@@ -3459,6 +3480,8 @@ const ACTS = {
   },
   delSv(t){ delete S.sv.items[t.dataset.id]; saveSv(); render(); },
   applyRaise: raiseModal,
+  renterApply(t){ const y = t.dataset.y, b = S.years[y]; if (!b) return; const ip = creditInterestPlan(b); if (!ip) return;
+    ip.line.amounts = ip.out.slice(); saveYear(y); render(); toast(`Renter ${kr(ip.tot)} lagt ind i ${y} ✓`); },
   known(){ knownModal(); }, code(){ codeModal(); }, finds(){ findsModal(); },
   gotoYear(t){ S.year = t.dataset.y; store.set('budget.year', S.year); S.tab = 'budget'; history.replaceState(null, '', '#budget'); render(); },
   draftOk(){ const b = B(); delete b.draft; saveYear(); render(); toast('Budget ' + b.year + ' er godkendt'); },

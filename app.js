@@ -13,6 +13,9 @@ const pct = v => (v > 0 ? '+' : '') + (Math.round(v * 10) / 10).toString().repla
 const sum = a => a.reduce((s, v) => s + (+v || 0), 0);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const clone = o => JSON.parse(JSON.stringify(o));
+// Budgettet regnes kun i hele kroner – ingen ører nogen steder.
+const whole = v => Math.round(+v || 0);
+const parseKr = s => whole(parseNum(s));
 const parseNum = s => { s = String(s ?? '').trim().replace(/\s|kr\.?/gi, ''); if (!s) return 0; if (/,/.test(s)) s = s.replace(/\./g, '').replace(',', '.'); else if (/^-?\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, ''); const n = parseFloat(s); return isFinite(n) ? Math.round(n * 100) / 100 : 0; };
 const slug = s => String(s).toLowerCase().replace(/æ/g,'ae').replace(/ø/g,'oe').replace(/å/g,'aa').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,60) || 'post';
 const uid = () => Math.random().toString(36).slice(2, 9);
@@ -139,7 +142,11 @@ async function flush(path){
   if (p.again || p.dirty){ p.again = false; flush(path); }
 }
 const isDirty = path => { const p = pending[path]; return !!(p && (p.dirty || p.writing)); };
-const saveYear = (y = S.year) => { queueSave('budgets/' + y, () => S.years[y]); scheduleSync(String(+y + 1)); };
+function wholeBudget(b){ if (!b || !b.categories) return b; const r = a => Array.isArray(a) ? a.map(v => v == null || v === '' ? v : whole(v)) : a;
+  if (b.startBalance != null) b.startBalance = whole(b.startBalance);
+  if (b.bank) Object.keys(b.bank).forEach(k => { if (b.bank[k] != null) b.bank[k] = whole(b.bank[k]); });
+  b.categories.forEach(c => c.lines.forEach(l => { l.amounts = r(l.amounts); if (l.plan) l.plan = r(l.plan); if (l.auto) l.auto = r(l.auto); if (l.endBackup) l.endBackup = r(l.endBackup); })); return b; }
+const saveYear = (y = S.year) => { wholeBudget(S.years[y]); queueSave('budgets/' + y, () => S.years[y]); scheduleSync(String(+y + 1)); };
 const saveIns = () => queueSave('insurance/meta', () => S.ins);
 const saveHH = () => queueSave('settings/household', () => S.hh, 1000);
 const saveSv = () => queueSave('savings/status', () => S.sv, 900);
@@ -666,18 +673,18 @@ document.addEventListener('input', e => {
   if (t.classList.contains('cell')){
     const l = findLine(t.dataset.c, t.dataset.l); if (!l) return;
     const m = +t.dataset.m; if (isRec(B(), m)) keepPlan(l, m);
-    l.amounts[m] = parseNum(t.value); updateTotals(); saveYear();
+    l.amounts[m] = parseKr(t.value); updateTotals(); saveYear();
   } else if (t.dataset.flt){
     S.f[t.dataset.flt] = t.dataset.flt === 'm' ? +t.value : t.value;
     if (t.dataset.flt === 'kind'){ render(); return; }
     clearTimeout(window.__ft); window.__ft = setTimeout(refreshList, t.dataset.flt === 'q' ? 150 : 0);
   } else if (t.dataset.rcl){
     const b = B(), m = curRecMonth(b), cat = findCat(t.dataset.c), l = findLine(t.dataset.c, t.dataset.rcl); if (!l) return;
-    keepPlan(l, m); l.amounts[m] = parseNum(t.value);
+    keepPlan(l, m); l.amounts[m] = parseKr(t.value);
     const d = (+l.amounts[m] || 0) - planOf(l, m); $(`[data-dv="${l.id}"]`).innerHTML = devTxt(d, cat.type); t.closest('tr').classList.toggle('changed', !!d);
     $('#recSum').innerHTML = recSummary(b, m); saveYear();
   } else if (t.dataset.bank !== undefined){
-    const b = B(), m = +t.dataset.bank; b.bank = b.bank || {}; if (t.value.trim() === '') delete b.bank[m]; else b.bank[m] = parseNum(t.value);
+    const b = B(), m = +t.dataset.bank; b.bank = b.bank || {}; if (t.value.trim() === '') delete b.bank[m]; else b.bank[m] = parseKr(t.value);
     clearTimeout(window.__bk); window.__bk = setTimeout(() => { const a = document.activeElement, pos = a && a.dataset.bank !== undefined ? a.selectionStart : null; $('#recSum').innerHTML = recSummary(b, m); if (pos != null){ const n = $(`[data-bank="${m}"]`); n.focus(); try { n.setSelectionRange(pos, pos); } catch(e){} } }, 600); saveYear();
   } else if (t.dataset.bf){
     const b = B(); b[t.dataset.bf] = t.dataset.bf === 'startBalance' ? parseNum(t.value) : t.value;
@@ -1362,7 +1369,7 @@ function devTxt(d, type){ if (!d) return '<span class="muted">–</span>'; const
 function recSummary(b, m){
   const c = calc(b); let pi = 0, pe = 0;
   b.categories.forEach(cat => cat.lines.forEach(l => { const p = planOf(l, m); if (cat.type === 'income') pi += p; else pe += p; }));
-  const bank = b.bank && b.bank[m] != null ? b.bank[m] : null, diff = bank == null ? null : Math.round((bank - c.end[m]) * 100) / 100, done = isRec(b, m);
+  const bank = b.bank && b.bank[m] != null ? b.bank[m] : null, diff = bank == null ? null : whole(bank - c.end[m]), done = isRec(b, m);
   const resDev = (c.inc[m] - pi) - (c.exp[m] - pe);
   return `<h2>Opsummering ${MONL[m]}</h2>
     <div class="tscroll"><table class="t"><thead><tr><th></th><th>Budget</th><th>Faktisk</th><th>Afvigelse</th></tr></thead><tbody>
@@ -1571,15 +1578,15 @@ function statementModal(tx, m, ms){
       const touched = new Set();
       for (const [key, total] of Object.entries(per)){
         if (key.startsWith('__new:')){ const text = key.slice(6), isInc = total > 0; const cat = isInc ? b.categories.find(c => c.type === 'income') : (b.categories.find(c => /diverse/i.test(c.name)) || b.categories.filter(c => c.type === 'expense').pop());
-          const name = text.replace(/\s{2,}/g, ' ').slice(0, 40) || 'Ny post'; const l = {id: uniqueLineId(name), name, amounts: Array(12).fill(0), oneOff: true, plan: Array(12).fill(null)}; l.plan[m] = 0; l.amounts[m] = Math.round(Math.abs(total) * 100) / 100; cat.lines.push(l); created++; continue; }
+          const name = text.replace(/\s{2,}/g, ' ').slice(0, 40) || 'Ny post'; const l = {id: uniqueLineId(name), name, amounts: Array(12).fill(0), oneOff: true, plan: Array(12).fill(null)}; l.plan[m] = 0; l.amounts[m] = whole(Math.abs(total)); cat.lines.push(l); created++; continue; }
         const hit = findLineIn(b, key); if (!hit) continue; touched.add(key);
-        const v = Math.round((hit.c.type === 'income' ? total : -total) * 100) / 100;
+        const v = whole(hit.c.type === 'income' ? total : -total);
         if ((+hit.l.amounts[m] || 0) !== v){ keepPlan(hit.l, m); hit.l.amounts[m] = v; changed++; }
       }
       if ($('#stZero').checked) b.categories.forEach(c => c.lines.forEach(l => { if (!touched.has(l.id) && (+l.amounts[m] || 0) !== 0 && !rows.some(t => t.sel === l.id)){ keepPlan(l, m); l.amounts[m] = 0; changed++; } }));
       rows.forEach(t => { if (t.sel && t.sel[0] !== '_'){ const k = txKey(t.text); if (k){ const arr = newRules[k] || []; if (!arr.includes(t.sel)) newRules[k] = arr.concat(t.sel); } } });
       S.rules = {map: newRules}; saveRules();
-      const sEl = $('#stSaldo'); if (sEl && sEl.checked && saldoRow != null){ b.bank = b.bank || {}; b.bank[m] = saldoRow; }
+      const sEl = $('#stSaldo'); if (sEl && sEl.checked && saldoRow != null){ b.bank = b.bank || {}; b.bank[m] = whole(saldoRow); }
       if ($('#stMark').checked){ b.rec = b.rec || Array(12).fill(false); b.rec[m] = true; const d = new Date(); b.reconciled = d.getDate() + '. ' + MONL[d.getMonth()] + ' ' + d.getFullYear(); }
       saveYear(); S.recMonth = m; closeModal(); S.tab = 'afstem'; history.replaceState(null, '', '#afstem'); render();
       toast(`${changed} post${changed !== 1 ? 'er' : ''} opdateret${created ? `, ${created} ny${created > 1 ? 'e' : ''}` : ''} ✓`);
@@ -1845,7 +1852,7 @@ function reminderItems(b){
   { const ye = yearEndState(); if (ye && ye.left) items.push(['🗓', `Årsskifte ${ye.y} → ${ye.y + 1}: ${ye.left} punkt${ye.left > 1 ? 'er' : ''} mangler på tjeklisten`, 'act', 'goYE']); }
   { const sm = chgSummary(), st = chgStreak(); if (sm && sm.diff <= chgP().threshold && st >= 6) items.push(['⚡', `${sm.bestName} har været billigere end ${chgP().provider} ${st} måneder i træk – overvej at skifte ladeaftale`, 'href', '#el', 'opt']); }
   try { taxReminders().forEach(x => items.push(x)); } catch (e){}
-  try { const ls = loanState(); if (ls.miss.length && !ls.ck.date) items.push(['🏡', 'Udfyld realkreditlånets type, rente og restgæld (eller upload årsoversigten), så Claude kan tjekke omlægning', 'href', '#besparelser/loanCard', 'opt']); if (ls.act) items.push(['🏠', `Claude foreslår at undersøge en omlægning af realkreditlånet – se Realkredit-tjek`, 'href', '#besparelser/loanCard', 'opt']); } catch (e){}
+  try { const ls = loanState(); if (ls.miss.length && !ls.ck.date) items.push(['🏡', 'Udfyld realkreditlånets type, rente og restgæld (eller upload årsoversigten), så Claude kan tjekke omlægning', 'href', '#besparelser/loanCard', 'opt']); ioEnds().forEach(x => { if (todayStr() >= x.from && todayStr() <= x.til) items.push(['🏦', `Lav en ny aftale med banken om realkreditlånet${x.parts ? ' (' + x.parts + ')' : ''} – afdragsfriheden udløber ${dkDate(x.til)}`, 'href', '#besparelser/loanCard']); }); if (ls.act) items.push(['🏠', `Claude foreslår at undersøge en omlægning af realkreditlånet – se Realkredit-tjek`, 'href', '#besparelser/loanCard', 'opt']); } catch (e){}
   try { papersDue().filter(r => !r.noRem).forEach(r => items.push([r.low ? '📄' : '📑', r.rem, 'act', 'goPapers'])); } catch (e){}
   try { const n = new Date(), Y = n.getFullYear(); if (n >= new Date(Y, 0, 15) && n <= new Date(Y, 2, 31, 23, 59) && !wealthSnaps().some(x => x.date >= Y + '-01-01')) items.push(['📈', `Lav årets formuestatus for ${Y} – restgæld og saldoer pr. 1. januar`, 'act', 'goWealth', 'opt']); } catch (e){}
   try { endingSoon(remBudget()).forEach(x => { const amt = Math.round(monthlyEq(x.l)), nm = x.e.m === 11 ? {y: x.e.y + 1, m: 0} : {y: x.e.y, m: x.e.m + 1};
@@ -2503,12 +2510,18 @@ function loanDocDue(){ const now = new Date(), y = now.getFullYear(); if (now < 
   const L = mortgageLines(remBudget()); if (!L.length) return null;
   const has = L.some(({l}) => ((S.docs.lines || {})[l.id] || []).some(d => String(d.date || '') >= y + '-01-01'));
   return has ? null : {y, prev: y - 1, l: L[0].l}; }
+// Afdragsfrihed der udløber: ny aftale med banken i god tid (fra 12 mdr. før).
+function ioEnds(){ const ml = (S.loans || {}).lines || {}, out = [];
+  Object.keys(ml).forEach(id => { const m = ml[id] || {}; if (!/^\d{4}-\d{2}-\d{2}$/.test(m.afdragsfriTil || '')) return;
+    const parts = (m.parts || []).filter(p => p.afdragsfri).map(p => p.name).join(' og ');
+    out.push({id, til: m.afdragsfriTil, parts, from: addMonthsStr(m.afdragsfriTil, -12)}); });
+  return out; }
 function loanCard(){
   const st = loanState(); if (!st.L.length) return '';
   const ck = st.ck, ml = (S.loans || {}).lines || {};
   const badge = ck.verdict === 'overvej' ? '<span class="badge warn stb">⚠ Overvej omlægning</span>' : ck.verdict === 'hold' ? stBadge(0, '', 'Ingen grund til at omlægge') : st.miss.length ? '<span class="badge warn stb">⚠ oplysninger mangler</span>' : '';
   const rows = st.L.map(({l}) => { const m = ml[l.id] || {};
-    const det = [m.kind, m.kupon && 'kupon ' + String(m.kupon).replace('.', ',') + ' %', m.rest && 'restgæld ' + kr(+m.rest), m.end && 'udløb ' + m.end, m.bidrag && 'bidrag ' + String(m.bidrag).replace('.', ',') + ' %', m.afdrag === 'nej' ? 'afdragsfrit' : '', m.kurs && 'kurs ' + String(m.kurs).replace('.', ',')].filter(Boolean).join(' · ');
+    const det = [m.kind, m.kupon && 'kupon ' + String(m.kupon).replace('.', ',') + ' %', m.rest && 'restgæld ' + kr(+m.rest), m.end && 'udløb ' + m.end, m.bidrag && 'bidrag ' + String(m.bidrag).replace('.', ',') + ' %', m.afdragsfriTil ? 'afdragsfrihed' + ((m.parts || []).some(p => p.afdragsfri) ? ' på ' + (m.parts || []).filter(p => p.afdragsfri).map(p => p.name).join(' og ') : '') + ' udløber ' + dkDate(m.afdragsfriTil) + ' – ny aftale med banken før' : m.afdrag === 'nej' ? 'afdragsfrit' : '', m.kurs && 'kurs ' + String(m.kurs).replace('.', ',')].filter(Boolean).join(' · ');
     return `<div class="idea" style="padding:9px 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:200px"><b>${esc(l.name)}</b><div class="muted" style="font-size:12.5px">${det ? esc(det) : 'Lånetype, kuponrente og restgæld mangler'}${m.src ? ' · ' + esc(m.src) : ''}</div></span><button class="btn small ${det ? 'ghost' : 'primary'}" data-act="loanEdit" data-l="${l.id}">${det ? 'Ret' : 'Udfyld'}</button></div>
       <details class="fold" style="margin:0 0 6px"><summary style="font-size:13px">Årsoversigt og lånedokumenter${loanDocDue() ? ` <span class="badge warn">årsoversigt for ${loanDocDue().prev} mangler</span>` : ''}${((S.docs.lines || {})[l.id] || []).length ? ' (' + ((S.docs.lines || {})[l.id] || []).length + ')' : ''}</summary>${docsHtml(l.id)}</details>`; }).join('');
   return `<div class="card" id="loanCard"><h2>Realkredit-tjek ${badge}</h2>
@@ -2530,10 +2543,11 @@ function loanModal(id){
     <label class="field">Udløbsår<input class="inp num" id="lnE" inputmode="numeric" value="${esc(m.end || '')}" placeholder="fx 2053"></label></div>
     <div class="row2" style="margin-top:8px"><label class="field">Bidragssats (%)<input class="inp num" id="lnB" inputmode="decimal" value="${esc(m.bidrag ? String(m.bidrag).replace('.', ',') : '')}"></label>
     <label class="field">Afdrag<select class="inp" id="lnA"><option value="ja" ${m.afdrag !== 'nej' ? 'selected' : ''}>Med afdrag</option><option value="nej" ${m.afdrag === 'nej' ? 'selected' : ''}>Afdragsfrit</option></select></label></div>
+    <label class="field" style="margin-top:8px">Afdragsfrihed udløber (valgfri)<input class="inp" type="date" id="lnIo" value="${esc(m.afdragsfriTil || '')}"></label>
     <label class="field" style="margin-top:8px">Fondskode / obligationsserie (valgfri)<input class="inp" id="lnS" value="${esc(m.serie || '')}" placeholder="fx DK0009..."></label>
     <div class="acts"><span class="sp"></span><button class="btn" data-act="close">Annuller</button><button class="btn primary" data-act="lnGo">Gem</button></div>`, () => {
     MODAL_ACTS = { lnGo(){ const v = id2 => $(id2).value.trim(), num = x => x === '' ? null : parseNum(x);
-      const nd = Object.assign({}, m, {kind: v('#lnK'), kupon: num(v('#lnC')), rest: num(v('#lnR')), end: v('#lnE'), bidrag: num(v('#lnB')), afdrag: v('#lnA'), serie: v('#lnS'), src: 'indtastet', date: todayStr()});
+      const nd = Object.assign({}, m, {kind: v('#lnK'), kupon: num(v('#lnC')), rest: num(v('#lnR')), end: v('#lnE'), bidrag: num(v('#lnB')), afdrag: v('#lnA'), afdragsfriTil: v('#lnIo'), serie: v('#lnS'), src: 'indtastet', date: todayStr()});
       S.loans = Object.assign({lines: {}}, S.loans); S.loans.lines = Object.assign({}, S.loans.lines, {[id]: nd}); saveLoans(); closeModal(); render(); toast('Gemt'); } };
   });
 }
@@ -3264,7 +3278,7 @@ function parseBudgetRows(rows){
     if ((m = label.match(/budget for:?\s*(.*)/i)) && /personligt/i.test(label)){ b.title = m[1]; continue; }
     if ((m = label.match(/^budget for\s+(\d{4})/i))){ b.year = +m[1]; continue; }
     if ((m = label.match(/^afstemt den:?\s*(.*)/i))){ b.reconciled = m[1] || (row.find((v, i) => i > 0 && v) || ''); continue; }
-    if (/^index/i.test(label)){ const v = row.slice(1).find(isNum); if (isNum(v)) b.startBalance = v; continue; }
+    if (/^index/i.test(label)){ const v = row.slice(1).find(isNum); if (isNum(v)) b.startBalance = whole(v); continue; }
     if (/^(saldo|beregnet|månedlig|overføres|overskud)/i.test(label)) continue;
     if (/(i alt|^i alt)$/i.test(label)){ cur = null; continue; }
     if (!hasNum){
@@ -3279,7 +3293,7 @@ function parseBudgetRows(rows){
     }
     if (cur) addLine(cur, label, vals);
   }
-  function addLine(cat, label, vals){ let id = slug(label); while (ids.has(id)) id += '-2'; ids.add(id); const l = {id, name: label, amounts: vals.map(v => isNum(v) ? Math.round(v * 100) / 100 : 0)}; if (/^(ekstra|restskat|renter|regulering)/i.test(label)) l.oneOff = true; if (curNote) l.note = curNote; cat.lines.push(l); }
+  function addLine(cat, label, vals){ let id = slug(label); while (ids.has(id)) id += '-2'; ids.add(id); const l = {id, name: label, amounts: vals.map(v => isNum(v) ? whole(v) : 0)}; if (/^(ekstra|restskat|renter|regulering)/i.test(label)) l.oneOff = true; if (curNote) l.note = curNote; cat.lines.push(l); }
   function rowLooksHeader(rows, i){ const row = rows[i] || []; return !Array.from({length: 12}, (_, k) => row[k + 2]).some(isNum); }
   b.categories = b.categories.filter(c => c.lines.length || c.type !== 'expense');
   return b;
@@ -3571,10 +3585,10 @@ const ACTS = {
   recRest(t){ const b = B(), l = findLine(t.dataset.c, t.dataset.l), m = +t.dataset.m; if (!l) return; const v = +l.amounts[m] || 0; let n = 0;
     for (let k = m + 1; k < 12; k++) if (!isRec(b, k) && (+l.amounts[k] || 0) !== 0 && l.amounts[k] !== v){ l.amounts[k] = v; n++; }
     saveYear(); render(); toast(n ? `${fmt(v)} kr brugt i ${n} senere måned${n > 1 ? 'er' : ''}` : 'Ingen senere betalinger at ændre'); },
-  recReg(){ const b = B(), m = curRecMonth(b), c = calc(b), bank = b.bank && b.bank[m]; if (bank == null) return; const diff = bank - c.end[m]; if (!diff) return;
+  recReg(){ const b = B(), m = curRecMonth(b), c = calc(b), bank = b.bank && b.bank[m]; if (bank == null) return; const diff = whole(bank - c.end[m]); if (!diff) return;
     let reg = null; b.categories.forEach(cat => cat.lines.forEach(l => { if (/^regulering$/i.test(l.name)) reg = l; }));
     if (!reg){ const cat = b.categories.find(x => /diverse/i.test(x.name)) || b.categories.filter(x => x.type === 'expense').pop(); reg = {id: uniqueLineId('Regulering'), name: 'Regulering', amounts: Array(12).fill(0), oneOff: true}; cat.lines.push(reg); }
-    keepPlan(reg, m); reg.amounts[m] = Math.round(((+reg.amounts[m] || 0) - diff) * 100) / 100; saveYear(); render(); toast('Differencen er bogført som regulering'); }
+    keepPlan(reg, m); reg.amounts[m] = whole((+reg.amounts[m] || 0) - diff); saveYear(); render(); toast('Differencen er bogført som regulering'); }
 };
 document.addEventListener('click', e => {
   const tab = e.target.closest('[data-tab]');

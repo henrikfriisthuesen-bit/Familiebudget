@@ -2299,11 +2299,12 @@ function chgRows(){
   keys.forEach(k => { const x = ms[k]; if (+x.total && +x.home && x.total >= x.home) shares.push((x.total - x.home) / x.total); });
   const pubShare = shares.length ? shares.reduce((a, b) => a + b, 0) / shares.length : 0.15;
   return keys.map(k => { const x = ms[k], home = +x.home || 0, pub = +x.total ? Math.max(0, x.total - home) : Math.round(home * pubShare / (1 - pubShare)), est = !+x.total;
-    const hp = home ? (+x.homeKr || 0) / home : P.altHome;
+    /* Jeres faktiske elpris hjemme = Clevers modregning ÷ kWh fra elregningen; den faste pris bruges kun, når den mangler. */
+    const hpReal = home && +x.homeKr > 0, hp = hpReal ? +x.homeKr / home : P.altHome;
     const clever = (+x.sub || 0) + (+x.tillaeg || 0);
-    const alt = home * P.altHome + pub * P.altPublic + P.altBox;
+    const alt = home * hp + pub * P.altPublic + P.altBox;
     const you = home * hp + pub * (hp + P.youAdd) + P.youFixed;
-    return {k, home, pub, est, total: home + pub, hp, clever, alt, you, tillaeg: +x.tillaeg || 0, perKwh: home + pub ? clever / (home + pub) : 0}; });
+    return {k, home, pub, est, hpEst: !hpReal, total: home + pub, hp, clever, alt, you, tillaeg: +x.tillaeg || 0, perKwh: home + pub ? clever / (home + pub) : 0}; });
 }
 function chgSummary(){
   const rows = chgRows().slice(-12); if (!rows.length) return null;
@@ -2347,8 +2348,8 @@ function chgCard(){
     ${elSection()}
     <details class="fold" style="margin-top:8px"><summary>Måneder og forudsætninger</summary>
       <div class="tscroll" style="margin-top:6px"><table class="t" style="font-size:13px"><thead><tr><th>Måned</th><th>kWh i alt</th><th>Hjemme</th><th>Ude</th><th>Hjemme kr/kWh</th><th>Tillæg</th><th>${esc(P.provider)}</th><th>Andet selskab</th><th>Clever You</th><th></th></tr></thead><tbody>
-      ${sm.rows.slice().reverse().map(r => `<tr><td>${ymNice(r.k)}</td><td class="num">${fmt(r.total)}${r.est ? '*' : ''}</td><td class="num">${fmt(r.home)}</td><td class="num">${fmt(r.pub)}</td><td class="num">${r.hp.toFixed(2).replace('.', ',')}</td><td class="num">${fmt(r.tillaeg)}</td><td class="num">${fmt(r.clever)}</td><td class="num">${fmt(r.alt)}</td><td class="num">${fmt(r.you)}</td><td><button class="btn ghost small" data-act="chgAdd" data-k="${r.k}">Ret</button></td></tr>`).join('')}</tbody></table></div>
-      <p class="muted" style="font-size:12.5px">* Opladning ude er skønnet ud fra de andre måneder. ${esc(P.provider)}: abonnement + energitillæg – strømmen hjemme modregnes. Andet selskab: hjemme ${String(P.altHome).replace('.', ',')} kr/kWh, ude ${String(P.altPublic).replace('.', ',')} kr/kWh og ladeboks ${P.altBox} kr/md. Clever You: ${P.youFixed} kr/md + jeres egen strømpris (+${String(P.youAdd).replace('.', ',')} kr ude).</p>
+      ${sm.rows.slice().reverse().map(r => `<tr><td>${ymNice(r.k)}</td><td class="num">${fmt(r.total)}${r.est ? '*' : ''}</td><td class="num">${fmt(r.home)}</td><td class="num">${fmt(r.pub)}</td><td class="num">${r.hp.toFixed(2).replace('.', ',')}${r.hpEst ? '†' : ''}</td><td class="num">${fmt(r.tillaeg)}</td><td class="num">${fmt(r.clever)}</td><td class="num">${fmt(r.alt)}</td><td class="num">${fmt(r.you)}</td><td><button class="btn ghost small" data-act="chgAdd" data-k="${r.k}">Ret</button></td></tr>`).join('')}</tbody></table></div>
+      <p class="muted" style="font-size:12.5px">* Opladning ude er skønnet ud fra de andre måneder. ${esc(P.provider)}: abonnement + energitillæg – strømmen hjemme modregnes. Andet selskab: hjemme jeres faktiske elpris fra elregningen (Clevers modregning ÷ kWh)${sm.rows.some(r => r.hpEst) ? ` – † mangler, regnet med ${String(P.altHome).replace('.', ',')} kr/kWh` : ''}, ude ${String(P.altPublic).replace('.', ',')} kr/kWh og ladeboks ${P.altBox} kr/md. Clever You: ${P.youFixed} kr/md + jeres egen strømpris (+${String(P.youAdd).replace('.', ',')} kr ude).</p>
       <button class="btn small" data-act="chgParams">Ret forudsætninger</button></details></div>`;
 }
 function elRows(){ const ms = (S.chg || {}).months || {}; return Object.keys(ms).sort().filter(k => +ms[k].elKwh).map(k => { const x = ms[k]; return {k, kwh: +x.elKwh, house: Math.max(0, +x.elKwh - (+x.home || 0)), price: +x.elPrice || 0, bill: +x.elBill || 0, sub: +x.elSub || 0}; }); }
@@ -2404,7 +2405,7 @@ function chgParamsModal(){
   const P = chgP(), f = (id, l, v, h) => `<label class="field">${l}<input class="inp num" id="${id}" inputmode="decimal" value="${String(v).replace('.', ',')}">${h ? `<small class="muted">${h}</small>` : ''}</label>`;
   openModal(`<h2>Forudsætninger</h2><p class="muted" style="margin:0 0 10px">Ret dem, når priserne ændrer sig, eller når I har fået et konkret tilbud.</p>
     <label class="field">Nuværende aftale<input class="inp" id="cpProv" value="${esc(P.provider)}"></label>
-    <div class="row2" style="margin-top:10px">${f('cpH', 'Andet selskab – hjemme (kr/kWh)', P.altHome, 'spotpris + nettarif, lader om natten')}${f('cpP', 'Andet selskab – ude (kr/kWh)', P.altPublic)}</div>
+    <div class="row2" style="margin-top:10px">${f('cpH', 'Elpris hjemme, når elregningen mangler (kr/kWh)', P.altHome, 'ellers bruges jeres faktiske pris fra elregningen')}${f('cpP', 'Andet selskab – ude (kr/kWh)', P.altPublic)}</div>
     <div class="row2" style="margin-top:10px">${f('cpB', 'Ladeboks leje/service (kr/md)', P.altBox)}${f('cpYF', 'Clever You (kr/md)', P.youFixed)}</div>
     <div class="row2" style="margin-top:10px">${f('cpYA', 'Clever You – tillæg ude (kr/kWh)', P.youAdd)}${f('cpT', 'Skift-grænse (kr/år)', P.threshold, 'advarsel når alternativet er så meget billigere')}</div>
     <h4 style="margin:14px 0 6px;font-size:14px">Elaftale</h4>

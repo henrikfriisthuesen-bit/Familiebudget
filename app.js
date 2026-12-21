@@ -231,9 +231,15 @@ const ICONS = {
   afstem:'<path d="M9 5h10M9 12h10M9 19h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/><path d="M3.5 5l1.5 1.5L7.5 4M3.5 12l1.5 1.5 2.5-2.5M3.5 19l1.5 1.5 2.5-2.5" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',
   dagligvarer:'<rect x="6.5" y="3" width="11" height="3.2" rx="1" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M7.5 6.2C6 7.4 5 8.9 5 10.8v7.7A2.5 2.5 0 0 0 7.5 21h9a2.5 2.5 0 0 0 2.5-2.5v-7.7c0-1.9-1-3.4-2.5-4.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><rect x="8.5" y="11.5" width="7" height="4.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.6"/>',
   el:'<path d="M13 2.5L5 13.5h6l-1 8 8-11h-6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>',
+  familie:'<circle cx="9" cy="8" r="3.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3.5 20c.4-3.6 2.6-5.6 5.5-5.6s5.1 2 5.5 5.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="16.8" cy="9.6" r="2.4" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M15.6 14.6c2.6-.3 4.6 1.4 4.9 4.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
+  more:'<path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/>',
   ideer:'<path d="M6 3h9l3 3v15H6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 16l6-6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="9.5" cy="10.5" r="1.1" fill="currentColor"/><circle cx="14.5" cy="15.5" r="1.1" fill="currentColor"/>'
 };
-const TABS = [['oversigt','Oversigt','Oversigt'],['budget','Budget','Budget'],['afstem','Afstem','Afstem'],['besparelser','Besparelser','Spar'],['el','El og opladning','El'],['dagligvarer','Dagligvarer','Mad'],['forsikringer','Forsikringer','Forsikring'],['ideer','Skat og idéer','Skat']];
+const TABS = [['oversigt','Oversigt','Oversigt'],['budget','Budget','Budget'],['afstem','Afstem','Afstem'],['besparelser','Besparelser','Spar'],['familie','Familie','Familie'],['el','El og opladning','El'],['dagligvarer','Dagligvarer','Mad'],['forsikringer','Forsikringer','Forsikring'],['ideer','Skat og idéer','Skat']];
+/* på mobil vises de fire første faner i bunden; resten ligger under "Mere" */
+const TAB_MAIN = ['oversigt', 'budget', 'afstem', 'besparelser'];
+/* kort der er flyttet til en anden fane – gamle links (fx fra huskelisten) virker stadig */
+const CARD_TAB = {carCard: 'familie', ks: 'familie', kidSaveCard: 'familie', efsCard: 'familie', childCard: 'familie', goalsCard: 'familie', loanCard: 'besparelser', bankCard: 'besparelser', wealthCard: 'besparelser'};
 function tabCounts(){
   const c = {}, f = (k, fn) => { try { const n = fn(); if (n > 0) c[k] = n; } catch (e){} };
   const b = remBudget(); if (!b) return c;
@@ -248,19 +254,30 @@ function tabCounts(){
 }
 function renderShell(){
   const tc = S.years && Object.keys(S.years).length ? tabCounts() : {};
-  $('#tabs').innerHTML = TABS.map(([id, n, sh]) => `<button data-tab="${id}" ${S.tab === id ? 'aria-current="page"' : ''} ${tc[id] ? `aria-label="${n} – ${tc[id]} at gøre"` : ''}><span class="tico"><svg viewBox="0 0 24 24">${ICONS[id]}</svg>${tc[id] ? `<b class="tbn">${tc[id]}</b>` : ''}</span><span class="tl-l">${n}</span><span class="tl-s">${sh}</span></button>`).join('');
+  const tb = ([id, n, sh]) => `<button data-tab="${id}" class="${TAB_MAIN.includes(id) ? '' : 'sec'}" ${S.tab === id ? 'aria-current="page"' : ''} ${tc[id] ? `aria-label="${n} – ${tc[id]} at gøre"` : ''}><span class="tico"><svg viewBox="0 0 24 24">${ICONS[id]}</svg>${tc[id] ? `<b class="tbn">${tc[id]}</b>` : ''}</span><span class="tl-l">${n}</span><span class="tl-s">${sh}</span></button>`;
+  const secN = TABS.filter(t => !TAB_MAIN.includes(t[0])).reduce((a, t) => a + (tc[t[0]] || 0), 0), secOn = !TAB_MAIN.includes(S.tab);
+  $('#tabs').innerHTML = TABS.map(tb).join('') + `<button class="more" data-act="moreTabs" ${secOn ? 'aria-current="page"' : ''} aria-label="Mere: El, Mad, Forsikring, Skat og Familie${secN ? ' – ' + secN + ' at gøre' : ''}"><span class="tico"><svg viewBox="0 0 24 24">${ICONS.more}</svg>${secN ? `<b class="tbn">${secN}</b>` : ''}</span><span class="tl-s">${secOn ? esc(TABS.find(t => t[0] === S.tab)[2]) : 'Mere'}</span></button>`;
   const ys = Object.keys(S.years).sort();
   $('#yearSel').innerHTML = ys.map(y => `<option value="${y}" ${y === S.year ? 'selected' : ''}>${y}${S.years[y] && S.years[y].draft ? ' (udkast)' : ''}</option>`).join('') || '<option>–</option>';
   $('#hh').textContent = B()?.title || '';
 }
 /* hash = "#fane" eller "#fane/element-id" (hop til et kort, fx fra huskelisten) */
-function routeFromHash(){ const [h, a] = location.hash.slice(1).split('/'); if (TABS.some(t => t[0] === h)) S.tab = h; return a ? decodeURIComponent(a) : ''; }
-function jumpTo(id){
+function routeFromHash(){ const [h, a] = location.hash.slice(1).split('/'); if (TABS.some(t => t[0] === h)) S.tab = h; const id = a ? decodeURIComponent(a) : ''; const ct = id && (CARD_TAB[id] || CARD_TAB[id.split('-')[0]]); if (ct) S.tab = ct; return id; }
+/* gør et element synligt: åbn foldede afsnit, sammenfoldede kort og det rigtige faneblad */
+function revealEl(el){
+  let p = el.closest('[data-segp]'); while (p){ segShow(p.dataset.segp); p = p.parentElement && p.parentElement.closest('[data-segp]'); }
+  let d = el.closest('details'); while (d){ d.open = true; d = d.parentElement && d.parentElement.closest('details'); }
+  const card = el.closest('.card.collapsed'); if (card){ const t = card.querySelector(':scope > h2 > .ctog'); if (t) t.click(); else card.classList.remove('collapsed'); }
+}
+function goCard(tab, id){ S.tab = CARD_TAB[id] || tab; history.replaceState(null, '', '#' + S.tab); render(); jumpTo(id); }
+function jumpTo(id, tries){
   if (!id){ window.scrollTo(0, 0); return; }
-  try { history.replaceState(null, '', '#' + S.tab); } catch (e){}
-  setTimeout(() => { const el = document.getElementById(id); if (!el){ window.scrollTo(0, 0); return; }
-    const det = el.closest('details'); if (det) det.open = true;
-    el.scrollIntoView({block: 'start'}); el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 2200); }, 60);
+  tries = tries || 0;
+  if (!tries) try { history.replaceState(null, '', '#' + S.tab); } catch (e){}
+  /* data kan stadig være ved at blive hentet – prøv igen et øjeblik */
+  setTimeout(() => { const el = document.getElementById(id); if (!el){ if (tries < 25) jumpTo(id, tries + 1); else window.scrollTo(0, 0); return; }
+    revealEl(el);
+    el.scrollIntoView({block: 'start'}); el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 2200); }, tries ? 150 : 60);
 }
 window.addEventListener('hashchange', () => { const a = routeFromHash(); render(); jumpTo(a); });
 
@@ -279,22 +296,32 @@ function render(){
   const banner = S.dbState === 'none' ? '<div class="banner err">Denne visning kan ikke gemme ændringer. Åbn appen på claude.ai for at gemme.</div>'
     : S.dbState === 'slow' ? '<div class="banner err">Kan ikke nå databasen lige nu – tallene kan være forældede.</div>'
     : S.dbState === 'error' ? '<div class="banner err">Forbindelsen til databasen blev afbrudt. Genindlæs siden.</div>' : '';
-  const views = {oversigt:vOverview, budget:vBudget, afstem:vReconcile, besparelser:vSavings, el:vEl, dagligvarer:vGroceries, forsikringer:vInsurance, ideer:vIdeas};
+  const views = {oversigt:vOverview, budget:vBudget, afstem:vReconcile, besparelser:vSavings, familie:vFamily, el:vEl, dagligvarer:vGroceries, forsikringer:vInsurance, ideer:vIdeas};
   v.innerHTML = banner + views[S.tab]();
   afterRender();
 }
+/* faneblade inde i en fane (fx Spar: Forslag / Lån og bank / Formue) – alle paneler ligger i siden, kun ét vises */
+function segGet(k, opts){ const v = store.get('seg.' + k); return opts.some(o => o[0] === v) ? v : opts[0][0]; }
+function segBar(k, opts, label){ const cur = segGet(k, opts); return `<div class="seg" role="tablist" aria-label="${esc(label || '')}">${opts.map(([v, n, c]) => `<button type="button" role="tab" data-act="seg" data-k="${k}" data-v="${v}" aria-selected="${v === cur}">${n}${c ? ` <b class="sgn">${c}</b>` : ''}</button>`).join('')}</div>`; }
+function segPanel(k, opts, v, html){ return `<div data-segp="${k}:${v}" role="tabpanel" ${segGet(k, opts) === v ? '' : 'hidden'}>${html}</div>`; }
+function segShow(kv){ const [k, v] = kv.split(':'); store.set('seg.' + k, v);
+  $$(`[data-segp^="${k}:"]`).forEach(p => { p.hidden = p.dataset.segp !== kv; });
+  $$(`.seg [data-k="${k}"]`).forEach(b => b.setAttribute('aria-selected', String(b.dataset.v === v)));
+  if (S.tab === 'oversigt') drawCharts(); }
 function collapsedSet(){ try { return new Set(JSON.parse(store.get('budget.collapsed') || '[]')); } catch (e){ return new Set(); } }
 function openedSet(){ try { return new Set(JSON.parse(store.get('budget.opened') || '[]')); } catch (e){ return new Set(); } }
 function addCardToggles(){
   const set = collapsedSet(), opened = openedSet();
   $$('#view .card').forEach(c => { const h = c.querySelector(':scope > h2'); if (!h || c.querySelector(':scope > .ctog')) return;
     const key = (h.childNodes[0] && h.childNodes[0].textContent || h.textContent).trim().split(/\s+/).slice(0, 3).join(' ');
-    if (/^Huskeliste|^Saldo|^Indtægter og/.test(key)) return;
+    if (/^Huskeliste|^Næste/.test(key)) return;
     const b = document.createElement('button'); b.className = 'ctog'; b.type = 'button'; b.dataset.cardkey = key;
     const upd = () => { const on = c.classList.contains('collapsed'); b.textContent = on ? '▸ Vis' : '▾'; b.title = on ? 'Vis kortet' : 'Fold kortet sammen'; b.setAttribute('aria-expanded', String(!on)); };
-    if (set.has(key) || (c.dataset.done === '1' && !opened.has(key))) c.classList.add('collapsed'); upd();
+    const dflt = c.dataset.done === '1' || !!c.closest('.olist');
+    if (set.has(key) || (dflt && !opened.has(key))) c.classList.add('collapsed'); upd();
+    h.addEventListener('click', ev => { if (c.classList.contains('collapsed') && !ev.target.closest('a,button,input,select,label')) b.click(); });
     b.addEventListener('click', ev => { ev.stopPropagation(); c.classList.toggle('collapsed'); const on = c.classList.contains('collapsed'), s2 = collapsedSet(), o2 = openedSet();
-      if (on){ s2.add(key); o2.delete(key); } else { s2.delete(key); if (c.dataset.done === '1') o2.add(key); }
+      if (on){ s2.add(key); o2.delete(key); } else { s2.delete(key); if (dflt) o2.add(key); }
       store.set('budget.collapsed', JSON.stringify([...s2])); store.set('budget.opened', JSON.stringify([...o2])); upd(); if (!on) drawCharts(); });
     h.prepend(b); });
 }
@@ -312,56 +339,105 @@ window.addEventListener('resize', () => { clearTimeout(window.__rz); window.__rz
 
 /* ---------- OVERVIEW ---------- */
 function vOverview(){
-  const b = B(), c = calc(b), prev = prevBudget(), y = +S.year;
-  const needM = c.expT / 12, avgInc = c.incT / 12;
-  const rc = recCount(b), devRes = recDevResult(b);
-  let h = `<div style="display:flex;gap:6px 10px;align-items:center;justify-content:space-between;flex-wrap:wrap"><h1 style="white-space:nowrap">Oversigt ${esc(S.year)}</h1><span style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn small" data-act="yearReport" data-y="${esc(S.year)}">📋 Årsopgørelse</button>${S.dl ? '<button class="btn small" data-act="export">⬇ Download Excel</button>' : ''}</span></div><p class="sub">${esc(b.title || '')}${b.reconciled ? ' · afstemt ' + esc(b.reconciled) : ''}</p>
-  <div class="tiles">
-    ${tile('Indtægter i alt', kr(c.incT), 'gns. ' + kr(avgInc) + ' /md')}
-    ${tile('Udgifter i alt', kr(c.expT), 'gns. ' + kr(needM) + ' /md')}
-    ${tile('Årets resultat', `<span class="${c.res < -DEFICIT_LIMIT ? 'st-crit' : ''}">${c.res >= 0 ? '+' : ''}${kr(c.res)}</span>`, c.res >= 0 ? '▲ overskud' : c.res < -DEFICIT_LIMIT ? '⚠ underskud – se forslag' : '▼ lille underskud')}
-    ${tile('Saldo ultimo december', kr(c.endBal), 'overføres til januar ' + (y + 1))}
-    ${tile('Afstemt', rc + '/12 mdr.', rc ? 'afvigelse ift. budget ' + (devRes >= 0 ? '+' : '') + kr(devRes) : '<a href="#afstem">Afstem første måned</a>')}
-    ${tile('Månedlig overførsel', kr(needM), 'behov · I overfører ' + kr(avgInc))}
-  </div>`;
-  const yeH = yearEndCard(); h += draftBanner(b) + adviceHtml(b) + remindersHtml(remBudget() || b, !!yeH) + yeH + totalCard(b, c) + bufferCard(b, c) + transfersCard(b) + goalsHtml(b) + endingCard(b) + childCard(b) + efsCard(b) + papersCard() + wheelCard();
-  h += `<div class="grid2">
-    <div class="card"><h2>Saldo ultimo måned <span class="hint">budgetkontoen efter alle betalinger</span></h2>${saldoSummary(b, c)}<div class="chart" id="chSaldo"></div></div>
-    <div class="card"><h2>Indtægter og udgifter pr. måned</h2><div class="legend"><span><i style="background:var(--s1)"></i>Indtægter</span><span><i style="background:var(--s2)"></i>Udgifter</span></div><div class="chart" id="chIE"></div></div>
-  </div><div style="height:16px"></div>`;
-  // categories
-  const cats = b.categories.filter(x => x.type !== 'income').map(x => ({n: x.name, v: sum(c.byCat[x.id]), id: x.id})).sort((a, b) => b.v - a.v);
-  const max = Math.max(1, ...cats.map(x => x.v));
-  h += `<div class="grid2"><div class="card"><h2>Udgifter pr. kategori <span class="hint">pr. år</span></h2>
-    ${cats.map(x => `<div class="hbar" data-tip="${esc(x.n)}: ${kr(x.v)} (${Math.round(x.v / c.expT * 100)} % af udgifterne) · ${kr(x.v / 12)}/md"><span class="lb">${esc(x.n)}</span><span class="tr"><i style="width:${(x.v / max * 100).toFixed(1)}%"></i></span><span class="vl">${fmt(x.v)} <span class="muted">${Math.round(x.v / c.expT * 100)}%</span></span></div>`).join('')}
-  </div>`;
-  // compare with previous
-  const nextB = S.years[String(y + 1)];
-  if (prev || nextB){
-    const A = prev || b, Bb = prev ? b : nextB, ya = prev ? y - 1 : y, yb = prev ? y : y + 1, ca = calc(A), cb = calc(Bb);
-    const rows = Bb.categories.map(x => { const pcat = A.categories.find(p => p.id === x.id || p.name === x.name); const a = pcat ? sum(ca.byCat[pcat.id]) : 0, n = sum(cb.byCat[x.id]); return {n: x.name, a, v: n, d: n - a}; });
-    const pct = (d, a) => a ? ' <span class="muted" style="font-size:11.5px">' + (d > 0 ? '+' : '') + Math.round(d / a * 100) + ' %</span>' : '';
-    const lc = allLines(Bb).map(({l, c: cat}) => { const pl = findLineIn(A, l.id); return {n: l.name, cat, d: sum(l.amounts) - (pl ? sum(pl.l.amounts) : 0)}; }).filter(x => Math.abs(x.d) >= 100).sort((p, q) => Math.abs(q.d) - Math.abs(p.d)).slice(0, 8);
-    h += `<div class="card"><h2>${prev ? 'Sammenlignet med ' + ya : 'Budget ' + yb + ' mod ' + ya}</h2><div class="tscroll"><table class="t"><thead><tr><th>Kategori</th><th>${ya}</th><th>${yb}</th><th>Ændring</th></tr></thead><tbody>
-      ${rows.map(r => `<tr><td>${esc(r.n)}</td><td class="num">${fmt(r.a)}</td><td class="num">${fmt(r.v)}</td><td class="num">${r.d === 0 ? '–' : (r.d > 0 ? '+' : '') + fmt(r.d) + pct(r.d, r.a)}</td></tr>`).join('')}
-      <tr class="tot"><td>Resultat</td><td class="num">${fmt(ca.res)}</td><td class="num">${fmt(cb.res)}</td><td class="num">${(cb.res - ca.res > 0 ? '+' : '') + fmt(cb.res - ca.res)}</td></tr></tbody></table></div>
-      ${lc.length ? `<details class="fold" style="margin-top:8px"><summary>Største ændringer pr. post</summary><table class="t" style="margin-top:6px"><tbody>${lc.map(x => `<tr><td>${esc(x.n)} <span class="muted" style="font-size:11.5px">· ${esc(x.cat.name)}</span></td><td class="num">${(x.d > 0 ? '+' : '') + fmt(x.d)}</td></tr>`).join('')}</tbody></table></details>` : ''}</div>`;
-  }
-  if (!prev && !nextB){
-    const top = allLines(b, (l, cat) => cat.type !== 'income').map(({l, c: cat}) => ({n: l.name, cat: cat.name, v: sum(l.amounts)})).sort((a, b) => b.v - a.v).slice(0, 10);
-    h += `<div class="card"><h2>Største poster <span class="hint">pr. år</span></h2><div class="tscroll"><table class="t"><tbody>
-      ${top.map(x => `<tr><td>${esc(x.n)} <span class="muted" style="font-size:11.5px">· ${esc(x.cat)}</span></td><td class="num">${kr(x.v)}</td><td class="num muted">${kr(x.v / 12)}/md</td></tr>`).join('')}</tbody></table></div></div>`;
-  }
-  h += `</div><div style="height:16px"></div>`;
-  h += `<div class="card"><h2>Årshjul <span class="hint">de største betalinger pr. måned</span></h2>${wheel(b, c)}</div>`;
-  h += `<div class="card"><h2>Måned for måned</h2><div class="tscroll"><table class="t"><thead><tr><th></th>${MON.map(m => `<th>${m}</th>`).join('')}<th>I alt</th></tr></thead><tbody>
+  const b = B(), c = calc(b);
+  let h = `<div class="ovhead"><h1>Oversigt ${esc(S.year)}</h1><details class="menu"><summary aria-label="Flere handlinger">⋯</summary><div class="menu-b"><button class="btn small" data-act="yearReport" data-y="${esc(S.year)}">📋 Årsopgørelse</button>${S.dl ? '<button class="btn small" data-act="export">⬇ Download Excel</button>' : ''}</div></details></div><p class="sub">${esc(b.title || '')}${b.reconciled ? ' · afstemt ' + esc(b.reconciled) : ''}</p>`;
+  h += draftBanner(b) + adviceHtml(b) + statusCard(b, c);
+  const todo = todoCard(), soon = soonCard();
+  h += todo && soon ? `<div class="grid2 ovtop">${todo}${soon}</div>` : todo + soon;
+  h += `<div class="olist">${mfmCard(b, c)}${bufferCard(b, c)}${transfersCard(b)}${chartsCard(b, c)}${compareCard(b)}${endingCard(b)}${papersCard()}${wheelCard()}</div>`;
+  return h;
+}
+/* status: årets resultat, saldo måned for måned og de vigtigste nøgletal */
+function statusCard(b, c){
+  const y = +S.year, cy = new Date().getFullYear(), rc = recCount(b), devRes = recDevResult(b), cr = creditAmt();
+  const needM = c.expT / 12, avgInc = c.incT / 12, pc = c.expT ? Math.round(c.res / c.expT * 1000) / 10 : 0;
+  const pos = Math.max(0, ...c.end), neg = Math.max(0, ...c.end.map(v => -v)), tot = pos + neg || 1, H = 64;
+  const bars = c.end.map((v, m) => `<div class="sb" data-tip="${esc(MONL[m][0].toUpperCase() + MONL[m].slice(1))}: ${kr(v)}"><div class="up" style="height:${(H * pos / tot).toFixed(1)}px">${v > 0 ? `<i style="height:${Math.max(1.5, H * v / tot).toFixed(1)}px"></i>` : ''}</div><div class="dn" style="height:${(H * neg / tot).toFixed(1)}px">${v < 0 ? `<i style="height:${Math.max(1.5, -H * v / tot).toFixed(1)}px"></i>` : ''}</div><span>${MON[m][0]}</span></div>`).join('');
+  const negN = c.end.filter(v => v < 0).length, low = c.min < floorAmt() || (!cr && c.min < 0);
+  const ms = (l, v, d, cls) => `<div class="ms"><div class="l">${l}</div><div class="v num ${cls || ''}">${v}</div><div class="d">${d}</div></div>`;
+  return `<div class="card status" id="statusCard"><div class="st-top"><div class="st-res">
+      <div class="l">${y < cy ? 'Året endte på' : 'Året ender på'}</div>
+      <div class="big num ${c.res < -DEFICIT_LIMIT ? 'st-crit' : c.res >= 0 ? 'st-good' : 'st-warn'}">${c.res >= 0 ? '+' : ''}${kr(c.res)}</div>
+      <div class="d">${pc.toString().replace('.', ',')} % af udgifterne · indtægter ${kr(c.incT)} · udgifter ${kr(c.expT)}</div></div>
+      ${rc ? `<a class="badge ${rc === 12 ? 'good' : 'acc'} stb" href="#afstem" data-tip="Afvigelse ift. budget ${devRes >= 0 ? '+' : ''}${kr(devRes)}">Afstemt ${rc}/12</a>` : `<a class="badge stb" href="#afstem">Ikke afstemt</a>`}</div>
+    <div class="st-body"><div class="st-chart"><div class="sbars" role="img" aria-label="Saldo ultimo hver måned: laveste ${kr(c.min)} i ${MONL[c.minM]}${negN ? ', ' + negN + ' måned' + (negN > 1 ? 'er' : '') + ' i minus' : ''}">${bars}</div><div class="cap">Saldo på budgetkontoen ved hver måneds udgang</div></div>
+    <div class="st-ms">
+      ${ms('Laveste saldo', kr(c.min), MONL[c.minM], low ? 'st-crit' : c.min < 0 ? 'st-warn' : '')}
+      ${cr ? ms('Fri på kassekreditten', kr(cr + Math.min(0, c.min)), 'når saldoen er lavest · af ' + kr(cr)) : ms('Måneder i minus', String(negN), negN ? 'se Buffer' : 'ingen', negN ? 'st-crit' : '')}
+      ${ms('Ultimo december', kr(c.endBal), 'overføres til ' + (y + 1))}
+      ${ms('Overførsel pr. md', kr(needM), 'behov · I overfører ' + kr(avgInc))}
+    </div></div></div>`;
+}
+/* huskeliste + årsskifte i ét kort; klarede punkter foldes væk */
+function yeRow(i, st){ return `<div class="idea" style="padding:7px 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap">${i.man ? `<input type="checkbox" data-act="yeCheck" data-y="${st.y}" data-k="${i.k}" ${i.done ? 'checked' : ''} aria-label="${esc(i.t)}" style="width:18px;height:18px">` : `<span aria-hidden="true" style="width:18px;text-align:center">${i.done ? '✅' : '⬜'}</span>`}<span style="flex:1;min-width:180px;${i.done ? 'color:var(--ink-3);text-decoration:line-through' : ''}">${esc(i.t)}</span>${i.done ? '' : i.act}</div>`; }
+function todoCard(){
+  const rb = remBudget() || B(), st = yearEndState(), yeOn = !!(st && (S.year === String(st.y) || S.year === String(st.y + 1)));
+  const {hi, lo, opt, hidden} = remSplit(rb, yeOn), items = hi.concat(lo);
+  const dup = i => i.k === 'draft' && items.some(x => x[2] === 'year2' && String(x[3]) === String(st.y + 1)); // står allerede i huskelisten
+  const yeOpen = yeOn ? st.items.filter(i => !i.done && !dup(i)) : [], yeDone = yeOn ? st.items.filter(i => i.done) : [];
+  if (!items.length && !opt.length && !hidden.length && !yeOn) return '';
+  const n = hi.length + yeOpen.length, show = Math.max(4, hi.length), more = items.length - show;
+  const ye = yeOn ? `<div id="yeCard" class="ye-sec"><h3>Årsskifte ${st.y} → ${st.y + 1} ${yeOpen.length ? `<span class="hint">${yeOpen.length} mangler</span>` : '<span class="hint">alt klaret ✓</span>'}</h3>${yeOpen.map(i => yeRow(i, st)).join('')}
+    ${yeDone.length ? `<details class="fold rem-done"><summary>✓ ${yeDone.length} klaret</summary>${yeDone.map(i => yeRow(i, st)).join('')}<p class="muted" style="font-size:12.5px;margin:6px 0 0">Punkter med ✅ krydses af automatisk. Sæt selv flueben ved dem, I har gjort i banken.</p></details>` : ''}</div>` : '';
+  return `<div class="card" id="remCard"><h2>Huskeliste ${stBadge(n, 'skal gøres', 'Intet presserende')}</h2>
+    ${items.length ? items.slice(0, show).map(remRow).join('') : yeOpen.length ? '' : '<p class="muted" style="margin:0">Der er intet, der skal gøres lige nu ✓</p>'}${more > 0 ? `<details class="fold rem-more"><summary>${more} mindre vigtig${more > 1 ? 'e' : 't'}</summary>${items.slice(show).map(remRow).join('')}</details>` : ''}
+    ${ye}${remOptHtml(opt, hidden)}</div>`;
+}
+/* de nærmeste datoer fra familiens årshjul */
+function soonCard(){
+  const ev = wheelEvents(); if (!ev.length) return '';
+  const now = new Date(); let list = ev.filter(e => (e.d - now) / 864e5 <= 30).slice(0, 5); const near = list.length;
+  if (!near) list = ev.slice(0, 2);
+  return `<div class="card" id="soonCard"><h2>${near ? 'Næste 30 dage' : 'Næste datoer'}</h2>
+    ${list.map(e => `<div class="soon"><span class="sd"><b>${e.d.getDate()}</b><small>${MON[e.d.getMonth()].toUpperCase()}</small></span><span class="pn">${esc(e.t)}${e.note ? `<div class="muted" style="font-size:12.5px">${esc(e.note)}</div>` : ''}</span></div>`).join('')}
+    <a class="btn small" href="#oversigt/wheelCard">Hele årshjulet (${ev.length} datoer)</a></div>`;
+}
+/* måned for måned: saldo, kategorier (totaloverblik) og største betalinger i ét kort */
+const MFM = [['saldo', 'Saldo'], ['kat', 'Kategorier'], ['top', 'Største betalinger']];
+function mfmCard(b, c){
+  const neg = c.end.filter(v => v < 0).length;
+  const saldo = `<div class="tscroll"><table class="t"><thead><tr><th></th>${MON.map((m, i) => `<th class="${isRec(b, i) ? 'rch' : ''}">${m}${isRec(b, i) ? ' ✓' : ''}</th>`).join('')}<th>I alt</th></tr></thead><tbody>
     <tr><td>Saldo primo</td>${c.start.map(v => `<td class="num ${v < 0 ? 'neg' : ''}">${fmt(v)}</td>`).join('')}<td></td></tr>
     <tr><td>Indtægter</td>${c.inc.map(v => `<td class="num">${fmt(v)}</td>`).join('')}<td class="num">${fmt(c.incT)}</td></tr>
     <tr><td>Udgifter</td>${c.exp.map(v => `<td class="num">${fmt(v)}</td>`).join('')}<td class="num">${fmt(c.expT)}</td></tr>
     <tr><td>Resultat</td>${c.inc.map((v, m) => `<td class="num ${v - c.exp[m] < 0 ? 'neg' : ''}">${fmt(v - c.exp[m])}</td>`).join('')}<td class="num">${fmt(c.res)}</td></tr>
     <tr class="tot"><td>Saldo ultimo</td>${c.end.map(v => `<td class="num ${v < 0 ? 'neg' : ''}">${fmt(v)}</td>`).join('')}<td class="num">${fmt(c.endBal)}</td></tr>
-  </tbody></table></div></div>`;
-  return h;
+  </tbody></table></div>`;
+  return `<div class="card" id="mfmCard"><h2>Måned for måned <span class="hint">laveste saldo ${kr(c.min)} i ${MONL[c.minM]}${neg ? ` · ${neg} i minus` : ''}</span></h2>
+    ${segBar('mfm', MFM, 'Visning')}
+    ${segPanel('mfm', MFM, 'saldo', saldo)}${segPanel('mfm', MFM, 'kat', totalCard(b, c, true))}${segPanel('mfm', MFM, 'top', wheel(b, c))}</div>`;
+}
+function chartsCard(b, c){
+  const cats = b.categories.filter(x => x.type !== 'income').map(x => ({n: x.name, v: sum(c.byCat[x.id]), id: x.id})).sort((a, b) => b.v - a.v);
+  const max = Math.max(1, ...cats.map(x => x.v));
+  return `<div class="card" id="chartsCard"><h2>Grafer <span class="hint">saldo, indtægter og udgifter, kategorier</span></h2>
+    <div class="grid2"><div><h3 class="gh">Saldo ultimo måned <span class="hint">budgetkontoen efter alle betalinger</span></h3>${saldoSummary(b, c)}<div class="chart" id="chSaldo"></div></div>
+    <div><h3 class="gh">Indtægter og udgifter pr. måned</h3><div class="legend"><span><i style="background:var(--s1)"></i>Indtægter</span><span><i style="background:var(--s2)"></i>Udgifter</span></div><div class="chart" id="chIE"></div></div></div>
+    <h3 class="gh" style="margin-top:18px">Udgifter pr. kategori <span class="hint">pr. år</span></h3>
+    ${cats.map(x => `<div class="hbar" data-tip="${esc(x.n)}: ${kr(x.v)} (${Math.round(x.v / c.expT * 100)} % af udgifterne) · ${kr(x.v / 12)}/md"><span class="lb">${esc(x.n)}</span><span class="tr"><i style="width:${(x.v / max * 100).toFixed(1)}%"></i></span><span class="vl">${fmt(x.v)} <span class="muted">${Math.round(x.v / c.expT * 100)}%</span></span></div>`).join('')}</div>`;
+}
+function compareCard(b){
+  const prev = prevBudget(), y = +S.year, nextB = S.years[String(y + 1)];
+  if (prev || nextB){
+    const A = prev || b, Bb = prev ? b : nextB, ya = prev ? y - 1 : y, yb = prev ? y : y + 1, ca = calc(A), cb = calc(Bb);
+    const rows = Bb.categories.map(x => { const pcat = A.categories.find(p => p.id === x.id || p.name === x.name); const a = pcat ? sum(ca.byCat[pcat.id]) : 0, n = sum(cb.byCat[x.id]); return {n: x.name, a, v: n, d: n - a}; });
+    const pct = (d, a) => a ? ' <span class="muted" style="font-size:11.5px">' + (d > 0 ? '+' : '') + Math.round(d / a * 100) + ' %</span>' : '';
+    const lc = allLines(Bb).map(({l, c: cat}) => { const pl = findLineIn(A, l.id); return {n: l.name, cat, d: sum(l.amounts) - (pl ? sum(pl.l.amounts) : 0)}; }).filter(x => Math.abs(x.d) >= 100).sort((p, q) => Math.abs(q.d) - Math.abs(p.d)).slice(0, 8);
+    const dr = cb.res - ca.res;
+    return `<div class="card" id="cmpCard"><h2>${prev ? 'Sammenlignet med ' + ya : 'Budget ' + yb + ' mod ' + ya} <span class="hint">resultat ${dr > 0 ? '+' : ''}${kr(dr)}</span></h2><div class="tscroll"><table class="t"><thead><tr><th>Kategori</th><th>${ya}</th><th>${yb}</th><th>Ændring</th></tr></thead><tbody>
+      ${rows.map(r => `<tr><td>${esc(r.n)}</td><td class="num">${fmt(r.a)}</td><td class="num">${fmt(r.v)}</td><td class="num">${r.d === 0 ? '–' : (r.d > 0 ? '+' : '') + fmt(r.d) + pct(r.d, r.a)}</td></tr>`).join('')}
+      <tr class="tot"><td>Resultat</td><td class="num">${fmt(ca.res)}</td><td class="num">${fmt(cb.res)}</td><td class="num">${(dr > 0 ? '+' : '') + fmt(dr)}</td></tr></tbody></table></div>
+      ${lc.length ? `<details class="fold" style="margin-top:8px"><summary>Største ændringer pr. post</summary><table class="t" style="margin-top:6px"><tbody>${lc.map(x => `<tr><td>${esc(x.n)} <span class="muted" style="font-size:11.5px">· ${esc(x.cat.name)}</span></td><td class="num">${(x.d > 0 ? '+' : '') + fmt(x.d)}</td></tr>`).join('')}</tbody></table></details>` : ''}</div>`;
+  }
+  const top = allLines(b, (l, cat) => cat.type !== 'income').map(({l, c: cat}) => ({n: l.name, cat: cat.name, v: sum(l.amounts)})).sort((a, b) => b.v - a.v).slice(0, 10);
+  return `<div class="card" id="cmpCard"><h2>Største poster <span class="hint">pr. år</span></h2><div class="tscroll"><table class="t"><tbody>
+    ${top.map(x => `<tr><td>${esc(x.n)} <span class="muted" style="font-size:11.5px">· ${esc(x.cat)}</span></td><td class="num">${kr(x.v)}</td><td class="num muted">${kr(x.v / 12)}/md</td></tr>`).join('')}</tbody></table></div></div>`;
+}
+/* ---------- FAMILIE ---------- */
+function vFamily(){
+  const b = B();
+  const h = childCard(b) + efsCard(b) + kidSaveCard() + goalsHtml(b) + carCard();
+  return `<h1>Familie</h1><p class="sub">Børn og ydelser, efterskole, børneopsparing, opsparingsmål og biler.</p>` + (h || '<div class="card"><p class="muted" style="margin:0">Intet at vise endnu.</p></div>');
 }
 function tile(l, v, d){ return `<div class="tile"><div class="l">${l}</div><div class="v num">${v}</div><div class="d">${d}</div></div>`; }
 function wheel(b, c){
@@ -1610,7 +1686,7 @@ function goalStatus(id, g){
 function goalsHtml(b){
   const lines = allLines(b, (l, c) => c.type === 'savings' && sum(l.amounts) > 0); if (!lines.length) return '';
   const fmtYM = s => { const [y, m] = String(s || '').split('-').map(Number); return y ? MONL[m - 1] + ' ' + y : ''; };
-  return `<div class="card"><h2>Opsparingsmål</h2>${lines.map(({l}) => { const g = (S.goals.items || {})[l.id];
+  return `<div class="card" id="goalsCard"><h2>Opsparingsmål</h2>${lines.map(({l}) => { const g = (S.goals.items || {})[l.id];
     if (!g) return `<div class="goal" style="display:flex;align-items:center;gap:10px"><span style="flex:1"><b>${esc(l.name)}</b><span class="muted" style="font-size:13px"> · ${kr(sum(l.amounts) / 12)}/md</span></span><button class="btn small" data-act="goalEdit" data-l="${l.id}">Sæt mål</button></div>`;
     const st = goalStatus(l.id, g);
     return `<div class="goal"><div style="display:flex;gap:8px;align-items:baseline;flex-wrap:wrap"><b style="flex:1">${esc(g.name || l.name)}</b><span class="num">${kr(st.bal)} <span class="muted">af ${kr(g.target)}</span></span><button class="btn ghost small" data-act="goalEdit" data-l="${l.id}">Ret</button></div>
@@ -1859,9 +1935,9 @@ function reminderItems(b){
   try { const n = new Date(), Y = n.getFullYear(); if (n >= new Date(Y, 0, 15) && n <= new Date(Y, 2, 31, 23, 59) && !wealthSnaps().some(x => x.date >= Y + '-01-01')) items.push(['📈', `Lav årets formuestatus for ${Y} – restgæld og saldoer pr. 1. januar`, 'act', 'goWealth', 'opt']); } catch (e){}
   try { endingSoon(remBudget()).forEach(x => { const amt = Math.round(monthlyEq(x.l)), nm = x.e.m === 11 ? {y: x.e.y + 1, m: 0} : {y: x.e.y, m: x.e.m + 1};
     items.push(['💸', x.set ? `${x.l.name}: sidste betaling ${MONL[x.e.m]} ${x.e.y}${amt ? ` – frigør ca. ${kr(amt)}/md fra ${MONL[nm.m]}` : ''}. Læg en plan for pengene` : `${x.l.name} slutter måske ${MONL[x.e.m]} ${x.e.y} (ifølge noten) – bekræft slutdatoen`, 'act', 'goEnd', x.set ? 'opt' : '']); }); } catch (e){}
-  try { const n0 = new Date(); (carList() || []).forEach(c => { const s = nextSyn(c.reg); if (s && (s - n0) / 864e5 <= 56) items.push(['🔧', `Book syn til ${c.short} – skal være synet senest ${s.getDate()}. ${MONL[s.getMonth()]}`, 'href', '#besparelser/carCard']); }); } catch (e){}
-  try { const n0 = new Date(); if (n0.getMonth() >= 9) kidSaveRows().forEach((r, i) => { if (r.lastChance && r.has == null) items.push(['🧒', `Mulighed: børneopsparing til ${r.k.name} kan oprettes til og med 31. december ${r.openBy} – helt frivilligt`, 'href', '#besparelser/ks-' + i, 'opt']); }); } catch (e){}
-  try { const n0 = new Date(); if (n0.getMonth() >= 10) kidSaveRows().forEach((r, i) => { if (r.s.remind && r.has && r.gap && r.plan.length && r.plan[0][0] === n0.getFullYear() && !r.selfY) items.push(['👧', `Børneopsparing: indsæt ${kr(r.plan[0][1])} til ${r.k.name} inden nytår – så er I tættere på målet på ${kr(r.goal)}`, 'href', '#besparelser/ks-' + i]); }); } catch (e){}
+  try { const n0 = new Date(); (carList() || []).forEach(c => { const s = nextSyn(c.reg); if (s && (s - n0) / 864e5 <= 56) items.push(['🔧', `Book syn til ${c.short} – skal være synet senest ${s.getDate()}. ${MONL[s.getMonth()]}`, 'href', '#familie/carCard']); }); } catch (e){}
+  try { const n0 = new Date(); if (n0.getMonth() >= 9) kidSaveRows().forEach((r, i) => { if (r.lastChance && r.has == null) items.push(['🧒', `Mulighed: børneopsparing til ${r.k.name} kan oprettes til og med 31. december ${r.openBy} – helt frivilligt`, 'href', '#familie/ks-' + i, 'opt']); }); } catch (e){}
+  try { const n0 = new Date(); if (n0.getMonth() >= 10) kidSaveRows().forEach((r, i) => { if (r.s.remind && r.has && r.gap && r.plan.length && r.plan[0][0] === n0.getFullYear() && !r.selfY) items.push(['👧', `Børneopsparing: indsæt ${kr(r.plan[0][1])} til ${r.k.name} inden nytår – så er I tættere på målet på ${kr(r.goal)}`, 'href', '#familie/ks-' + i]); }); } catch (e){}
   try { const dl = vurdDeadline(), v = vurdInfo(); if (dl && v.verdict !== 'ok' && (dl - new Date()) / 864e5 <= 45 && dl >= new Date(new Date().setHours(0, 0, 0, 0))) items.push(['🏠', `Ejendomsvurdering: ${v.verdict === 'klag' ? 'Claude anbefaler at klage' : 'tjek vurderingen'} – fristen er ${dkDate(v.deadline)}`, 'act', 'goPapers', v.verdict === 'klag' ? '' : 'opt']); } catch (e){}
   try { if (efsKids().length && efsLine(b) && !efsSim() && efsCard(b)) items.push(['🎒', 'Skriv saldoen på efterskoleopsparingen, så regner appen efterskoleplanen ud', 'act', 'efsEdit']); } catch (e){}
   const pend = b.linked ? pendingFromPrev(S.year).length : 0;
@@ -1911,9 +1987,9 @@ window.FBOpenReminders = () => { if (B()) remindersModal(); };
 
 /* ---------- TOTALOVERBLIK ---------- */
 const totOpen = new Set();
-function totalCard(b, c){
+function totalCard(b, c, inner){
   const mode = S.totMode || 'months', rc = recCount(b);
-  let h = `<div class="card" id="totCard"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px"><h2 style="margin:0;flex:1">Totaloverblik</h2>
+  let h = `<div ${inner ? '' : 'class="card"'} id="totCard"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px">${inner ? '<span style="flex:1"></span>' : '<h2 style="margin:0;flex:1">Totaloverblik</h2>'}
     <div class="chips" style="margin:0"><button class="chip ${mode === 'months' ? 'on' : ''}" data-act="totMode" data-k="months">Pr. måned</button><button class="chip ${mode === 'dev' ? 'on' : ''}" data-act="totMode" data-k="dev">Budget mod faktisk</button></div>
     <button class="btn small" data-act="totAll">${totOpen.size ? 'Fold sammen' : 'Vis alle poster'}</button></div>`;
   if (mode === 'months'){
@@ -2801,7 +2877,7 @@ function wheelEvents(){
   // Efterskole
   try { efsKids().forEach(k => { const s = ymParse(k.start); if (s) add(new Date(s.y, s.m, 1), '🎒', `${k.name} starter på efterskole`, `Første rate trækkes fra efterskoleopsparingen.`, 'efs' + k.name);
     const dp = ymParse(k.depYm); if (k.dep && dp) add(new Date(dp.y, dp.m, 1), '🎒', `Efterskole: indskud for ${k.name} (${kr(k.dep)})`, 'Trækkes fra efterskoleopsparingen.', 'efsd' + k.name);
-    if (s && !k.known) add(new Date(s.y - 1, 9, 1), '🎒', `Få den endelige pris for ${k.name}s efterskoleår`, 'Skriv den i efterskoleplanen på Oversigt.', 'efsp' + k.name); }); } catch (e){}
+    if (s && !k.known) add(new Date(s.y - 1, 9, 1), '🎒', `Få den endelige pris for ${k.name}s efterskoleår`, 'Skriv den i efterskoleplanen under Familie.', 'efsp' + k.name); }); } catch (e){}
   // Faste overførsler der skal rettes
   try { [Y, Y + 1].forEach(y => { const bb = S.years[String(y)]; if (!bb) return; transferLines(bb).forEach(x => x.ch.forEach(c => add(lastBankDay(y, c.m), '🏦', `Ret fast overførsel: ${x.l.name} ${fmt(c.from)} → ${fmt(c.to)} kr`, 'Sidste bankdag i måneden før.', 'tr' + y + x.l.id + c.m))); }); } catch (e){}
   // Lån der slutter
@@ -2847,32 +2923,40 @@ function tipItems(){
 function vSavings(){
   const b = B(), items = analyze(b), t = svTotals(items);
   const manual = Object.entries(S.sv.items).filter(([id]) => id.startsWith('manual:'));
-  let h = `<h1>Besparelser</h1><p class="sub">Appen gennemgår budgettet automatisk og markerer prisstigninger, overlap og muligheder. Følg op ved at sætte status og notere hvad I har sparet.</p>
-  <div class="tiles t3">
+  let h = `<h1>Besparelser</h1><p class="sub">Prisstigninger, overlap og muligheder – og jeres lån og formue.</p>`;
+  let f = `<div class="tiles t3 mini">
     ${tile('Åbne forslag', t.open, 'til gennemgang')}
     ${tile('Målbart potentiale', kr(t.pot), 'pr. år · kun forslag med beløb')}
     ${tile('Realiseret', `<span data-sv="real">${kr(t.real)}</span>`, 'pr. år · fra gennemførte')}
   </div>`;
   const all = items.concat(manual.map(([id, st]) => ({id, icon: '✍', title: st.title, text: st.text || '', pot: st.pot || null, manual: true})));
   const closed = it => ['gennemfoert', 'droppet'].includes((S.sv.items[it.id] || {}).status), op = all.filter(it => !closed(it)), cl = all.filter(closed);
-  h += loanCard() + bankCard() + wealthCard();
-  h += `<div class="card"><h2>Forslag til ${esc(S.year)}${cl.length ? ` <span class="hint">${op.length} åbne</span>` : ''}</h2>${op.map(it => svRow(it)).join('') || '<p class="muted">Ingen åbne forslag lige nu – flot!</p>'}
+  const SHOW = 6, opMore = op.length - SHOW;
+  f += `<div class="card" id="svCard"><h2>Forslag til ${esc(S.year)}${cl.length ? ` <span class="hint">${op.length} åbne</span>` : ''}</h2>${op.slice(0, SHOW).map(it => svRow(it)).join('') || '<p class="muted">Ingen åbne forslag lige nu – flot!</p>'}
+    ${opMore > 0 ? `<details class="fold sv-more"><summary>Vis ${opMore} mere</summary>${op.slice(SHOW).map(it => svRow(it)).join('')}</details>` : ''}
     ${cl.length ? `<details class="fold" style="margin-top:10px"><summary>Gennemførte og ikke relevante (${cl.length})</summary>${cl.map(it => svRow(it)).join('')}</details>` : ''}
     <div style="padding-top:12px"><button class="btn small" data-act="addSv">+ Tilføj egen besparelse</button></div></div>`;
-  h += carCard() + kidSaveCard();
   if (S.sample){
-    h += `<div class="card"><h2>Spørg Claude <span class="hint">personlig gennemgang af hele budgettet</span></h2>
+    f += `<div class="card"><h2>Spørg Claude <span class="hint">personlig gennemgang af hele budgettet</span></h2>
       <p class="muted" style="margin:0 0 10px">Claude får jeres budgettal (ingen navne eller adresser) og foreslår konkrete besparelser ud over dem ovenfor.</p>
       <button class="btn primary" data-act="ai" ${S.aiBusy ? 'disabled' : ''}>${S.aiBusy ? 'Tænker…' : S.ai ? 'Spørg igen' : 'Få Claudes forslag'}</button>
       <div class="ai" id="aiOut" style="margin-top:12px">${S.ai ? md(S.ai) : ''}</div></div>`;
   }
-  return h;
+  let la = 0; try { la = (loanState().act ? 1 : 0) + (bankBrief().due ? 1 : 0); } catch (e){}
+  const SEG = [['f', 'Forslag', op.length || ''], ['l', 'Lån og bank', la || ''], ['m', 'Formue']];
+  return h + segBar('spar', SEG, 'Besparelser') + segPanel('spar', SEG, 'f', f) + segPanel('spar', SEG, 'l', loanCard() + bankCard()) + segPanel('spar', SEG, 'm', wealthCard());
+}
+function svText(t){
+  const plain = String(t || '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+  if (plain.length <= 170) return `<p>${t}</p>`;
+  const m = plain.match(/^.{25,170}?[.!?](?=\s|$)/), first = m ? m[0] : plain.slice(0, 140).replace(/\s\S*$/, '') + ' …';
+  return `<p>${esc(first)}</p><details class="fold more"><summary>Læs mere</summary><div class="svfull">${t}</div></details>`;
 }
 function svRow(it){
   const st = S.sv.items[it.id] || {status: 'ny', realized: 0};
   return `<div class="sv ${st.status === 'gennemfoert' || st.status === 'droppet' ? 'done' : ''}"><div class="ic" aria-hidden="true">${it.icon}</div><div class="bd">
     <div class="tt"><b>${esc(it.title)}</b>${it.pot ? `<span class="badge acc">${kr(it.pot)}/år</span>` : ''}${st.status === 'gennemfoert' ? '<span class="badge good">✓ Gennemført</span>' : ''}</div>
-    <p>${it.text}</p>
+    ${svText(it.text)}
     <div class="ctl"><select data-svs="${esc(it.id)}" aria-label="Status">${STATUSES.map(([k, n]) => `<option value="${k}" ${st.status === k ? 'selected' : ''}>${n}</option>`).join('')}</select>
       ${st.status === 'gennemfoert' ? `<label class="muted" style="font-size:13px">Sparet pr. år <input class="num" inputmode="decimal" data-svr="${esc(it.id)}" value="${kr0(st.realized)}" placeholder="0"></label>` : ''}
       ${it.act ? `<a class="btn small" href="#${it.act}">Indhent tilbud →</a>` : ''}${it.raise ? '<button class="btn small primary" data-act="applyRaise">Forhøj overførsel</button>' : ''}
@@ -3545,6 +3629,10 @@ let toastT; function toast(t){ const el = $('#toast'); el.textContent = t; el.cl
 
 /* ---------- actions ---------- */
 const ACTS = {
+  seg(t){ segShow(t.dataset.k + ':' + t.dataset.v); },
+  moreTabs(){ const tc = tabCounts();
+    openModal(`<h2>Mere</h2><div class="morelist">${TABS.filter(t => !TAB_MAIN.includes(t[0])).map(([id, n]) => `<button class="mrow" data-tab="${id}" ${S.tab === id ? 'aria-current="page"' : ''}><span class="tico"><svg viewBox="0 0 24 24">${ICONS[id]}</svg></span><span style="flex:1">${n}</span>${tc[id] ? `<b class="badge warn">${tc[id]} at gøre</b>` : ''}</button>`).join('')}</div>
+      <div class="acts"><button class="btn" data-act="close">Luk</button></div>`, sh => { MODAL_ACTS = {}; }); },
   close: closeModal,
   newYear: newYearModal,
   toggleCat(t, e){ if (e.target.closest('[data-act="editCat"]')) return; const id = t.dataset.c; closedCats.has(id) ? closedCats.delete(id) : closedCats.add(id); store.set('budget.closed', JSON.stringify([...closedCats])); t.closest('.cat').classList.toggle('closed'); },
@@ -3581,15 +3669,15 @@ const ACTS = {
   loanEdit(t){ loanModal(t.dataset.l); },
   loanSeen(){ S.loans = Object.assign({lines: {}}, S.loans); S.loans.check = Object.assign({}, S.loans.check, {seen: (S.loans.check || {}).date}); saveLoans(); render(); },
   history(){ if (window.FBHistory) window.FBHistory(); },
-  goPapers(){ const cy = String(new Date().getFullYear()); if (S.years[cy] && S.year !== cy){ S.year = cy; store.set('budget.year', S.year); } S.tab = 'oversigt'; history.replaceState(null, '', '#oversigt'); render(); setTimeout(() => { const e = document.getElementById('paperCard'); if (e){ e.classList.remove('collapsed'); const t = e.querySelector('.ctog'); if (t) t.textContent = '▾'; e.scrollIntoView({behavior: 'smooth', block: 'start'}); } }, 60); },
-  goWealth(){ S.tab = 'besparelser'; history.replaceState(null, '', '#besparelser'); render(); setTimeout(() => { const e = document.getElementById('wealthCard'); if (e) e.scrollIntoView({behavior: 'smooth', block: 'start'}); wealthModal(); }, 60); },
+  goPapers(){ const cy = String(new Date().getFullYear()); if (S.years[cy] && S.year !== cy){ S.year = cy; store.set('budget.year', S.year); } goCard('oversigt', 'paperCard'); },
+  goWealth(){ goCard('besparelser', 'wealthCard'); setTimeout(wealthModal, 80); },
   wealthEdit(){ wealthModal(); },
   carLoanEdit(){ carLoanModal(); },
   kidSaveEdit(){ kidSaveModal(); },
   async wheelIcs(){ if (!S.dl) return; try { await S.dl.save({filename: 'familiens-aarshjul.ics', data: new Blob([buildIcs()], {type: 'text/calendar'})}); toast('Kalenderfilen er gemt – åbn den for at lægge datoerne i jeres kalender'); } catch (e){ if (!e || e.code !== 'declined') toast('Kunne ikke gemme filen'); } },
   readNow(){ S.req = Object.assign({}, S.req, {readDocs: new Date().toISOString(), by: 'app'}); saveReq(); render(); toast('Bestilt – Claude læser dokumenterne ' + readWhen()); },
-  goLoanDocs(){ S.tab = 'besparelser'; history.replaceState(null, '', '#besparelser'); render(); setTimeout(() => { const c = document.getElementById('loanCard'); if (!c) return; const f = c.querySelector('details.fold'); if (f) f.open = true; c.scrollIntoView({behavior: 'smooth', block: 'start'}); }, 60); },
-  goEnd(){ const cy = String(new Date().getFullYear()); if (S.years[cy] && S.year !== cy){ S.year = cy; store.set('budget.year', S.year); } S.tab = 'oversigt'; history.replaceState(null, '', '#oversigt'); render(); setTimeout(() => { const e = document.getElementById('endCard'); if (e){ e.classList.remove('collapsed'); e.scrollIntoView({behavior: 'smooth', block: 'start'}); } }, 60); },
+  goLoanDocs(){ goCard('besparelser', 'loanCard'); setTimeout(() => { const c = document.getElementById('loanCard'); const f = c && c.querySelector('details.fold'); if (f) f.open = true; }, 80); },
+  goEnd(){ const cy = String(new Date().getFullYear()); if (S.years[cy] && S.year !== cy){ S.year = cy; store.set('budget.year', S.year); } goCard('oversigt', 'endCard'); },
   efsApply(t){ const x = +t.dataset.v, y = t.dataset.y, b = S.years[y], hit = b && efsLine(b); if (!hit || !x) return;
     if (!confirm(`Læg ${kr(x)} ekstra pr. måned ind på ${hit.l.name} i ${y}?`)) return;
     for (let m = 0; m < 12; m++) hit.l.amounts[m] = (+hit.l.amounts[m] || 0) + x; saveYear(y); render(); toast('Lagt ind i ' + y + ' – husk at rette overførslen i netbanken'); },
@@ -3613,7 +3701,7 @@ const ACTS = {
   trDone(t){ const k = t.dataset.y; S.hh = Object.assign({}, S.hh, {trDone: Object.assign({}, S.hh.trDone, {[k]: todayStr()})}); saveHH(); render(); toast('Markeret som rettet i banken ✓'); },
   trUndo(t){ const k = t.dataset.y, d = Object.assign({}, S.hh.trDone); delete d[k]; S.hh = Object.assign({}, S.hh, {trDone: d}); saveHH(); render(); toast('Markeringen er fjernet'); },
   remOpen(){ remindersModal(); },
-  goYE(){ const st = yearEndState(); if (st && S.year !== String(st.y) && S.year !== String(st.y + 1)){ S.year = String(st.y); store.set('budget.year', S.year); } S.tab = 'oversigt'; history.replaceState(null, '', '#oversigt'); render(); setTimeout(() => { const e = document.getElementById('yeCard'); if (e) e.scrollIntoView({behavior: 'smooth', block: 'start'}); }, 60); },
+  goYE(){ const st = yearEndState(); if (st && S.year !== String(st.y) && S.year !== String(st.y + 1)){ S.year = String(st.y); store.set('budget.year', S.year); } goCard('oversigt', 'yeCard'); },
   surplusMove(t){ surplusModal(t.dataset.y || S.year); },
   surplusDone(t){ const y = t.dataset.y || S.year, r = (S.hh.surplus || {})[y]; if (!r) return; S.hh = Object.assign({}, S.hh, {surplus: Object.assign({}, S.hh.surplus, {[y]: Object.assign({}, r, {done: true, doneDate: todayStr()})})}); saveHH(); render(); toast('Overførslen er markeret som gjort ✓'); },
   yeCheck(t){ const y = t.dataset.y, k = t.dataset.k, ye = Object.assign({}, S.hh.yearEnd), cur = Object.assign({}, ye[y]); if (t.checked) cur[k] = todayStr(); else delete cur[k]; ye[y] = cur; S.hh = Object.assign({}, S.hh, {yearEnd: ye}); saveHH(); render(); },
@@ -3669,7 +3757,7 @@ const ACTS = {
 };
 document.addEventListener('click', e => {
   const tab = e.target.closest('[data-tab]');
-  if (tab){ S.tab = tab.dataset.tab; history.replaceState(null, '', '#' + S.tab); render(); window.scrollTo(0, 0); return; }
+  if (tab){ if (tab.closest('#modal')) closeModal(); S.tab = tab.dataset.tab; history.replaceState(null, '', '#' + S.tab); render(); window.scrollTo(0, 0); return; }
   const t = e.target.closest('[data-act]'); if (!t) return;
   const a = t.dataset.act;
   if (MODAL_ACTS[a]){ e.preventDefault(); MODAL_ACTS[a](t, e); return; }

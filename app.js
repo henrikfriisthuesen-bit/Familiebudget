@@ -389,7 +389,7 @@ function soonCard(){
   const now = new Date(); let list = ev.filter(e => (e.d - now) / 864e5 <= 30).slice(0, 5); const near = list.length;
   if (!near) list = ev.slice(0, 2);
   return `<div class="card" id="soonCard"><h2>${near ? 'Næste 30 dage' : 'Næste datoer'}</h2>
-    ${list.map(e => `<div class="soon"><span class="sd"><b>${e.d.getDate()}</b><small>${MON[e.d.getMonth()].toUpperCase()}</small></span><span class="pn">${esc(e.t)}${e.note ? `<div class="muted" style="font-size:12.5px">${esc(e.note)}</div>` : ''}</span></div>`).join('')}
+    ${list.map(e => `<div class="soon"><span class="sd"><b>${e.d.getDate()}</b><small>${MON[e.d.getMonth()].toUpperCase()}</small></span><span class="pn">${esc(e.t)}${e.note ? `<div class="muted" style="font-size:12.5px">${esc(e.note)}</div>` : ''}</span><span class="eva">${evAct(e)}</span></div>`).join('')}
     <a class="btn small" href="#oversigt/wheelCard">Hele årshjulet (${ev.length} datoer)</a></div>`;
 }
 /* måned for måned: saldo, kategorier (totaloverblik) og største betalinger i ét kort */
@@ -2515,7 +2515,7 @@ function paperRow(r){
   const pt = r.k === 'prop' ? ((S.papers || {}).propTax || {})[r.lid.slice(-4)] : null;
   const det = pt && (pt.note || pt.total) ? `<div style="font-size:12.5px;margin-top:2px">${pt.total ? '<b>' + kr(+pt.total) + '/år</b> ' : ''}${esc(pt.note || '')}</div>` : r.k === 'pens' && r.read && (S.papers || {}).pension ? '<div style="font-size:12.5px;margin-top:2px">Se Forsikringer → Pension og dækninger</div>' : r.k === 'vurd' && vurdInfo() ? vurdDet(vurdInfo()) : '';
   const up = S.assets && r.k === 'vurd' ? upBtn(r.lid, '', false, 'Upload') : S.assets && !r.present && (r.due || /loan|prop|pens/.test(r.k) || r.both && r.docs.length) ? (r.both ? `<span style="display:flex;gap:6px;flex-wrap:wrap">${r.miss.map(p => upBtn(r.lid, p, r.due, 'Upload ' + p)).join('')}</span>` : upBtn(r.lid, '', r.due, 'Upload')) : '';
-  return `<div class="paprow"><span aria-hidden="true">${r.ic}</span><span class="pn"><b>${esc(r.name)}</b>${r.both ? ' <span class="badge" title="I har hver jeres – upload én for hver">👥 for jer begge</span>' : ''}<span class="muted" style="font-size:12.5px"> · ${esc(r.why)}${r.docs.length ? ' · ' + r.docs.length + ' fil' + (r.docs.length > 1 ? 'er' : '') : ''}</span>${det}</span><span class="ps">${paperStatus(r)}</span>${up}</div>`;
+  return `<div class="paprow" id="pap-${esc(r.lid)}"><span aria-hidden="true">${r.ic}</span><span class="pn"><b>${esc(r.name)}</b>${r.both ? ' <span class="badge" title="I har hver jeres – upload én for hver">👥 for jer begge</span>' : ''}<span class="muted" style="font-size:12.5px"> · ${esc(r.why)}${r.docs.length ? ' · ' + r.docs.length + ' fil' + (r.docs.length > 1 ? 'er' : '') : ''}</span>${det}</span><span class="ps">${paperStatus(r)}</span>${up}</div>`;
 }
 function papersCard(){
   const Y = new Date().getFullYear(), rows = papersFor(Y), main = rows.filter(r => r.k !== 'pol'), pol = rows.filter(r => r.k === 'pol');
@@ -2862,40 +2862,49 @@ function vurdDeadline(){ const v = vurdInfo(); if (!v || !v.deadline || v.compla
 /* ---------- Familiens årshjul ---------- */
 function wheelEvents(){
   const now = new Date(); now.setHours(0, 0, 0, 0); const end = new Date(now.getFullYear() + 1, now.getMonth(), now.getDate()), Y = now.getFullYear(), ev = [], D = 864e5;
-  const add = (d, ic, t, note, k) => { if (d && d >= now && d <= end) ev.push({d: new Date(d), ic, t, note: note || '', k: k || (ic + t)}); };
+  const add = (d, ic, t, note, k, x) => { if (d && d >= now && d <= end) ev.push(Object.assign({d: new Date(d), ic, t, note: note || '', k: k || (ic + t)}, x || {})); };
   const b = remBudget();
   // Forsikringer: fornyelse
   try { const grp = {}; insLines(b).forEach(({l}) => { const m = (S.ins.lines || {})[l.id]; if (!m || !m.renewal || !sum(l.amounts) || viaOf(l) !== 'selskab') return;
     [Y, Y + 1].forEach(y => { const rd = new Date(y, +m.renewal - 1, 1), k = (m.provider || '') + rd.getTime(); (grp[k] = grp[k] || {rd, prov: m.provider, names: []}).names.push(l.name); }); });
-    Object.values(grp).forEach(g => { add(new Date(g.rd - 30 * D), '🛡', `Opsig senest i dag, hvis I vil skifte: ${g.names.join(', ')}`, `${g.prov ? g.prov + ' – ' : ''}fornyes 1. ${MONL[g.rd.getMonth()]}. Sammenlign prisen først.`, 'ins' + g.rd.getTime()); }); } catch (e){}
+    Object.values(grp).forEach(g => { add(new Date(g.rd - 30 * D), '🛡', `Opsig senest i dag, hvis I vil skifte: ${g.names.join(', ')}`, `${g.prov ? g.prov + ' – ' : ''}fornyes 1. ${MONL[g.rd.getMonth()]}. Sammenlign prisen først.`, 'ins' + g.rd.getTime(), {href: '#forsikringer'}); }); } catch (e){}
   // Dokumenter
-  try { [Y, Y + 1].forEach(y => papersFor(y).filter(r => r.k !== 'pol' && r.k !== 'vurd').forEach(r => add(r.from, r.k === 'aars' || r.k === 'forsk' ? '🏛' : '📑', r.k === 'aars' ? `Årsopgørelsen for ${y - 1} er klar – tjek den` : r.k === 'forsk' ? `Forskudsopgørelsen for ${y + 1} er klar – tjek den` : `Upload: ${r.name}`, r.both ? 'For jer begge – ' + (r.why || '') : r.why, 'pap' + r.lid))); } catch (e){}
+  try { [Y, Y + 1].forEach(y => papersFor(y).filter(r => r.k !== 'pol' && r.k !== 'vurd').forEach(r => add(r.from, r.k === 'aars' || r.k === 'forsk' ? '🏛' : '📑', r.k === 'aars' ? `Årsopgørelsen for ${y - 1} er klar – tjek den` : r.k === 'forsk' ? `Forskudsopgørelsen for ${y + 1} er klar – tjek den` : `Upload: ${r.name}`, r.both ? 'For jer begge – ' + (r.why || '') : r.why, 'pap' + r.lid, {up: r.lid, miss: r.both ? r.miss : null, done: r.present}))); } catch (e){}
   // Skat
-  [Y, Y + 1].forEach(y => add(new Date(y, 6, 1), '🏛', 'Sidste frist: betal restskat frivilligt uden procenttillæg', 'Kun hvis årsopgørelsen viser restskat. Betal på skat.dk.', 'rest' + y));
+  [Y, Y + 1].forEach(y => add(new Date(y, 6, 1), '🏛', 'Sidste frist: betal restskat frivilligt uden procenttillæg', 'Kun hvis årsopgørelsen viser restskat. Betal på skat.dk.', 'rest' + y, {href: '#ideer/taxCard'}));
   // Syn
-  try { (carList() || []).forEach(c => { const s = nextSyn(c.reg); if (!s) return; add(new Date(s - 56 * D), '🔧', `Book syn til ${c.short}`, `Skal være synet senest ${s.getDate()}. ${MONL[s.getMonth()]} ${s.getFullYear()}. Indkaldelsen kommer i e-Boks.`, 'synb' + c.k); add(s, '🔧', `Syn senest i dag: ${c.short}`, '', 'syn' + c.k); }); } catch (e){}
+  try { (carList() || []).forEach(c => { const s = nextSyn(c.reg); if (!s) return; add(new Date(s - 56 * D), '🔧', `Book syn til ${c.short}`, `Skal være synet senest ${s.getDate()}. ${MONL[s.getMonth()]} ${s.getFullYear()}. Indkaldelsen kommer i e-Boks.`, 'synb' + c.k, {href: '#familie/carCard'}); add(s, '🔧', `Syn senest i dag: ${c.short}`, '', 'syn' + c.k, {href: '#familie/carCard'}); }); } catch (e){}
   // Efterskole
-  try { efsKids().forEach(k => { const s = ymParse(k.start); if (s) add(new Date(s.y, s.m, 1), '🎒', `${k.name} starter på efterskole`, `Første rate trækkes fra efterskoleopsparingen.`, 'efs' + k.name);
-    const dp = ymParse(k.depYm); if (k.dep && dp) add(new Date(dp.y, dp.m, 1), '🎒', `Efterskole: indskud for ${k.name} (${kr(k.dep)})`, 'Trækkes fra efterskoleopsparingen.', 'efsd' + k.name);
-    if (s && !k.known) add(new Date(s.y - 1, 9, 1), '🎒', `Få den endelige pris for ${k.name}s efterskoleår`, 'Skriv den i efterskoleplanen under Familie.', 'efsp' + k.name); }); } catch (e){}
+  try { efsKids().forEach(k => { const s = ymParse(k.start); if (s) add(new Date(s.y, s.m, 1), '🎒', `${k.name} starter på efterskole`, `Første rate trækkes fra efterskoleopsparingen.`, 'efs' + k.name, {href: '#familie/efsCard'});
+    const dp = ymParse(k.depYm); if (k.dep && dp) add(new Date(dp.y, dp.m, 1), '🎒', `Efterskole: indskud for ${k.name} (${kr(k.dep)})`, 'Trækkes fra efterskoleopsparingen.', 'efsd' + k.name, {href: '#familie/efsCard'});
+    if (s && !k.known) add(new Date(s.y - 1, 9, 1), '🎒', `Få den endelige pris for ${k.name}s efterskoleår`, 'Skriv den i efterskoleplanen under Familie.', 'efsp' + k.name, {href: '#familie/efsCard'}); }); } catch (e){}
   // Faste overførsler der skal rettes
-  try { [Y, Y + 1].forEach(y => { const bb = S.years[String(y)]; if (!bb) return; transferLines(bb).forEach(x => x.ch.forEach(c => add(lastBankDay(y, c.m), '🏦', `Ret fast overførsel: ${x.l.name} ${fmt(c.from)} → ${fmt(c.to)} kr`, 'Sidste bankdag i måneden før.', 'tr' + y + x.l.id + c.m))); }); } catch (e){}
+  try { [Y, Y + 1].forEach(y => { const bb = S.years[String(y)]; if (!bb) return; transferLines(bb).forEach(x => x.ch.forEach(c => add(lastBankDay(y, c.m), '🏦', `Ret fast overførsel: ${x.l.name} ${fmt(c.from)} → ${fmt(c.to)} kr`, 'Sidste bankdag i måneden før.', 'tr' + y + x.l.id + c.m, {href: '#oversigt/trCard'}))); }); } catch (e){}
   // Lån der slutter
-  try { const li = carLoanInfo(b); if (li && li.rest != null && li.rate && li.pay){ const r = loanRun(li.rest, li.rate, li.pay); if (r){ const e = addMonths(li.asOf ? new Date(li.asOf + 'T12:00:00') : now, r.n); add(e, '🚗', `${li.l.name} er betalt`, `Overvej at fortsætte med ${kr(li.pay)}/md til bilopsparing.`, 'carloan'); } } } catch (e){}
+  try { const li = carLoanInfo(b); if (li && li.rest != null && li.rate && li.pay){ const r = loanRun(li.rest, li.rate, li.pay); if (r){ const e = addMonths(li.asOf ? new Date(li.asOf + 'T12:00:00') : now, r.n); add(e, '🚗', `${li.l.name} er betalt`, `Overvej at fortsætte med ${kr(li.pay)}/md til bilopsparing.`, 'carloan', {href: '#familie/carCard'}); } } } catch (e){}
   // Børneopsparing
-  try { kidSaveRows().forEach(r => { if (r.canOpen && r.has == null) add(new Date(r.openBy, 11, 31), '🧒', `Sidste mulighed for at oprette børneopsparing til ${r.k.name} (frivilligt)`, `Indskud op til ${kr(KS_YEAR)} om året, skattefrit.`, 'ks' + r.k.name);
+  try { kidSaveRows().forEach(r => { if (r.canOpen && r.has == null) add(new Date(r.openBy, 11, 31), '🧒', `Sidste mulighed for at oprette børneopsparing til ${r.k.name} (frivilligt)`, `Indskud op til ${kr(KS_YEAR)} om året, skattefrit.`, 'ks' + r.k.name, {href: '#familie/kidSaveCard'});
     if (!r.s.remind) return;
-    if (r.has && r.goal) r.plan.forEach(([y, v]) => add(new Date(y, 11, 15), '👧', `Indsæt ${kr(v)} på ${r.k.name}s børneopsparing (mål ${kr(r.goal)})`, 'Skal være på kontoen inden nytår – højst ' + kr(KS_YEAR) + ' pr. år.', 'ksg' + r.k.name + y));
-    else if (r.has && r.yearly && r.endY > Y) [Y, Y + 1].forEach(y => { if (y < r.endY) add(new Date(y, 11, 15), '👧', `Indbetal årets børneopsparing til ${r.k.name} (${kr(r.yearly)})`, 'Skal være på kontoen inden nytår.', 'ksi' + r.k.name + y); }); }); } catch (e){}
+    if (r.has && r.goal) r.plan.forEach(([y, v]) => add(new Date(y, 11, 15), '👧', `Indsæt ${kr(v)} på ${r.k.name}s børneopsparing (mål ${kr(r.goal)})`, 'Skal være på kontoen inden nytår – højst ' + kr(KS_YEAR) + ' pr. år.', 'ksg' + r.k.name + y, {href: '#familie/kidSaveCard'}));
+    else if (r.has && r.yearly && r.endY > Y) [Y, Y + 1].forEach(y => { if (y < r.endY) add(new Date(y, 11, 15), '👧', `Indbetal årets børneopsparing til ${r.k.name} (${kr(r.yearly)})`, 'Skal være på kontoen inden nytår.', 'ksi' + r.k.name + y, {href: '#familie/kidSaveCard'}); }); }); } catch (e){}
   // Ejendomsvurdering
-  { const dl = vurdDeadline(), v = vurdInfo(); if (dl){ add(new Date(dl - 14 * D), '🏠', 'Ejendomsvurdering: klagefristen udløber om 14 dage', v.verdict === 'klag' ? 'Claude anbefaler at klage.' : 'Tjek Claudes vurdering i Dokumenter.', 'vurd14'); add(dl, '🏠', 'Sidste frist for at klage over ejendomsvurderingen', v.verdict === 'klag' ? 'Claude anbefaler at klage.' : '', 'vurd'); } }
+  { const dl = vurdDeadline(), v = vurdInfo(); if (dl){ add(new Date(dl - 14 * D), '🏠', 'Ejendomsvurdering: klagefristen udløber om 14 dage', v.verdict === 'klag' ? 'Claude anbefaler at klage.' : 'Tjek Claudes vurdering i Dokumenter.', 'vurd14', {href: '#oversigt/paperCard'}); add(dl, '🏠', 'Sidste frist for at klage over ejendomsvurderingen', v.verdict === 'klag' ? 'Claude anbefaler at klage.' : '', 'vurd', {href: '#oversigt/paperCard'}); } }
   return ev.sort((a, b) => a.d - b.d || a.t.localeCompare(b.t));
+}
+/* direkte handling ud for en dato: upload-knap til dokumenter, ellers et link til det rigtige kort */
+function evAct(e){
+  if (e.up){
+    if (e.done) return '<span class="badge good">✓ Uploadet</span>';
+    if (S.assets) return e.miss ? `<span class="evbtns">${(e.miss.length ? e.miss : adults()).map(p => upBtn(e.up, p, false, 'Upload ' + p)).join('')}</span>` : upBtn(e.up, '', true, 'Upload');
+    return `<a class="btn small" href="#oversigt/paperCard">Åbn</a>`;
+  }
+  return e.href ? `<a class="btn small" href="${e.href}">Åbn</a>` : '';
 }
 function wheelCard(){
   const ev = wheelEvents(); if (!ev.length) return '';
   const now = new Date(), soon = ev.filter(e => (e.d - now) / 864e5 <= 92), rest = ev.filter(e => (e.d - now) / 864e5 > 92);
   const byMonth = list => { let out = '', cur = ''; list.forEach(e => { const mk = MONL[e.d.getMonth()] + ' ' + e.d.getFullYear(); if (mk !== cur){ cur = mk; out += `<h4 class="whm">${esc(mk[0].toUpperCase() + mk.slice(1))}</h4>`; }
-    out += `<div class="whrow"><span class="whd">${e.d.getDate()}.</span><span aria-hidden="true">${e.ic}</span><span class="pn">${esc(e.t)}${e.note ? `<div class="muted" style="font-size:12.5px">${esc(e.note)}</div>` : ''}</span></div>`; }); return out; };
+    out += `<div class="whrow"><span class="whd">${e.d.getDate()}.</span><span aria-hidden="true">${e.ic}</span><span class="pn">${esc(e.t)}${e.note ? `<div class="muted" style="font-size:12.5px">${esc(e.note)}</div>` : ''}</span><span class="eva">${evAct(e)}</span></div>`; }); return out; };
   return `<div class="card" id="wheelCard"><h2>Familiens årshjul <span class="hint">næste 12 måneder · ${ev.length} datoer</span></h2>
     <p class="muted" style="margin:0 0 4px;font-size:13px">Frister og datoer samlet fra forsikringer, skat, dokumenter, biler, efterskole, overførsler og børneopsparing.</p>
     ${byMonth(soon) || '<p class="muted">Intet de næste 3 måneder.</p>'}

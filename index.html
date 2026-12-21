@@ -373,6 +373,13 @@ details.fold>summary::-webkit-details-marker{display:none}
 details.fold>summary::before{content:"▸";color:var(--ink-3);transition:transform .15s}
 details.fold[open]>summary::before{transform:rotate(90deg)}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+/* v67: andre udbydere */
+.plist{display:flex;flex-direction:column;gap:6px;margin:4px 0}
+.prow{display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border:1px solid var(--line);border-radius:10px}
+.prow.cur{background:var(--surface-2)}
+.prow .pn{flex:1;min-width:0;overflow-wrap:anywhere}
+.prow .pv{display:flex;flex-direction:column;align-items:flex-end;gap:2px;text-align:right;white-space:nowrap}
+.prow .pv .btn{margin-top:2px}
 /* v64: nyt layout */
 .st-warn{color:#a15c00}
 nav.tabs .more{display:none}

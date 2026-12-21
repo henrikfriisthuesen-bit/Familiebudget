@@ -1921,7 +1921,9 @@ function reminderItems(b){
   { const nowd = new Date(), py = String(nowd.getFullYear() - 1); if (nowd.getMonth() <= 1 && S.years[py] && !(S.years[py].reportSeen)) items.push(['📋', `Årsopgørelsen for ${py} er klar`, 'act', 'yearReport']); }
   { const nd = S.years[String(new Date().getFullYear() + 1)]; if (nd && nd.draft && String(+b.year) !== nd.year + '' ) { const sc = saldoCheck(nd); items.push(['📝', `Udkast til budget ${nd.year} står klar – gennemse og godkend${sc && !sc.ok ? ` (laveste saldo ${kr(sc.min)} i ${MONL[sc.minM]} – hæv overførslen ${kr(sc.per)} pr. person i ${sc.minM ? 'januar–' + MONL[sc.minM] : 'januar'})` : ''}`, 'year2', String(nd.year)]); } }
   { const nf = openFinds().length; if (nf) items.push(['🧾', `${nf} prisændring${nf > 1 ? 'er' : ''} fundet i jeres mails – gennemse`, 'act', 'finds']); }
-  { const mk = chgMissing(); if (mk) items.push(['🔌', `Notér opladning for ${ymNice(mk)} i Ladeaftale-tjek`, 'act', 'chgAdd']); const sm = chgSummary(); if (sm && sm.diff > chgP().threshold) items.push(['🔌', `${chgP().provider} koster ca. ${kr(sm.diff)} mere om året end ${sm.bestName.toLowerCase()} – se Ladeaftale-tjek`, 'href', '#el', 'opt']); }
+  { const mk = chgMissing(); if (mk) items.push(['🔌', `Notér opladning for ${ymNice(mk)} i Ladeaftale-tjek`, 'act', 'chgAdd']); const cb = comboBest(), sm = chgSummary();
+    if (cb){ if (cb.gain > chgP().threshold) items.push(['🔌', `Opladning + el: ${cb.best.L.name} + ${cb.best.E.name} er ca. ${kr(cb.gain)} billigere om året end det, I har nu – se El`, 'href', '#el/comboBox', 'opt']); }
+    else if (sm && sm.diff > chgP().threshold) items.push(['🔌', `${chgP().provider} koster ca. ${kr(sm.diff)} mere om året end ${sm.bestName} – se Ladeaftale-tjek`, 'href', '#el', 'opt']); }
   { const cu = cleanupCandidates(b).filter(x => x.def).length; if (cu && !b.cleanSeen) items.push(['🧹', `${cu} post${cu > 1 ? 'er' : ''} uden beløb kan ryddes op`, 'act', 'cleanup', 'opt']); }
   for (const x of childEvents(b)) if (x.y === +b.year + 1 && x.hit && !knownChange(x.hit.l, x.y) && x.ev !== 'stop' && (new Date().getFullYear() === +b.year)) items.push(['👧', `${x.k.name} fylder ${x.age} i ${x.y} – notér den nye ydelse`, 'act', 'childKnownR:' + x.hit.c.id + ':' + x.hit.l.id + ':' + x.ev + ':' + (x.bm != null ? x.bm + 2 : 1)]);
   { const sy = surplusYear(), rec = sy && ((S.hh.surplus || {})[sy]); const sb = sy && S.years[sy];
@@ -2309,12 +2311,17 @@ function chgRows(){
 }
 function chgSummary(){
   const rows = chgRows().slice(-12); if (!rows.length) return null;
-  const s = f => rows.reduce((a, r) => a + r[f], 0), n = rows.length, k = 12 / n;
+  const n = rows.length, k = 12 / n;
+  /* Findes der udbydere i listen, er alternativet den billigste af dem – ellers de faste forudsætninger. */
+  let altName = 'Betal pr. kWh hos andet selskab';
+  const lst = provList('lade'); if (lst.length){ const smx = {rows, n}; const bp = lst.map(p => ({p, y: provYear(p, smx)})).sort((a, b) => a.y - b.y)[0].p;
+    rows.forEach(r => { r.alt = ladeMonth(bp, r); }); altName = bp.name || 'Bedste udbyder i listen'; }
+  const s = f => rows.reduce((a, r) => a + r[f], 0);
   const clever = s('clever') * k, alt = s('alt') * k, you = s('you') * k, kwh = s('total') * k, pub = s('pub') * k;
   const best = Math.min(alt, you), diff = clever - best;
   const last3 = rows.slice(-3), till3 = last3.reduce((a, r) => a + r.tillaeg, 0) / Math.max(1, last3.length);
   const lastSub = +(((S.chg || {}).months || {})[rows[n - 1].k] || {}).sub || 849, fc = lastSub + Math.round(rows.reduce((a, r) => a + r.tillaeg, 0) / n);
-  return {rows, n, clever, alt, you, best, diff, kwh, pub, till3, fc, bestName: alt <= you ? 'Betal pr. kWh hos andet selskab' : 'Clever You'};
+  return {rows, n, clever, alt, you, best, diff, kwh, pub, till3, fc, altName, bestName: alt <= you ? altName : 'Clever You'};
 }
 function chgStreak(){
   const sm = chgSummary(); if (!sm) return 0; const useAlt = sm.alt <= sm.you; let n = 0;
@@ -2327,16 +2334,16 @@ function chgTrend(sm){
   const useAlt = sm.alt <= sm.you, d = last.map(r => r.clever - (useAlt ? r.alt : r.you));
   if (d.some(x => x <= 0)) return null;
   const perMd = d.reduce((a, b) => a + b, 0) / d.length;
-  return {n: Math.max(last.length, chgStreak()), perMd, perYr: perMd * 12, name: useAlt ? 'betaling pr. kWh hos andet selskab' : 'Clever You'};
+  return {n: Math.max(last.length, chgStreak()), perMd, perYr: perMd * 12, name: useAlt ? sm.altName : 'Clever You'};
 }
 function chgMissing(){ const now = new Date(); if (now.getDate() < 25) now.setMonth(now.getMonth() - 1); const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1), k = ymKey(prev.getFullYear(), prev.getMonth()); const ms = (S.chg || {}).months || {}; return Object.keys(ms).length && !ms[k] ? k : null; }
 function chgCard(){
   const sm = chgSummary(), P = chgP(), b = B(), cl = allLines(b, (l, c) => /clever|opladning|ladeabonnement/i.test(l.name) && c.type !== 'income')[0];
   if (!sm) return `<div class="card"><h2>Ladeaftale-tjek</h2><p style="margin:0 0 10px">Notér hver måned jeres opladning fra Clevers opgørelse og elregningen. Så holder appen øje med, om ladeaftalen stadig kan betale sig.</p><button class="btn small primary" data-act="chgAdd">+ Tilføj måned</button></div>`;
   const ok = sm.diff <= P.threshold, max = Math.max(...sm.rows.map(r => Math.max(r.clever, r.alt, r.you)), 1);
-  const bars = `<div style="display:flex;gap:6px;align-items:flex-end;height:120px;margin:10px 0 4px">${sm.rows.map(r => `<div style="flex:1;display:flex;gap:2px;align-items:flex-end;height:100%" data-tip="<b>${ymNice(r.k)}</b><br>${esc(P.provider)}: ${kr(r.clever)}<br>Pr. kWh andet selskab: ${kr(r.alt)}<br>Clever You: ${kr(r.you)}<br>${fmt(r.total)} kWh${r.est ? ' (ude skønnet)' : ''} · heraf ude ${fmt(r.pub)}"><i style="flex:1;background:var(--s1);border-radius:3px 3px 0 0;height:${(r.clever / max * 100).toFixed(1)}%"></i><i style="flex:1;background:var(--s2);border-radius:3px 3px 0 0;height:${(r.alt / max * 100).toFixed(1)}%"></i></div>`).join('')}</div>
+  const bars = `<div style="display:flex;gap:6px;align-items:flex-end;height:120px;margin:10px 0 4px">${sm.rows.map(r => `<div style="flex:1;display:flex;gap:2px;align-items:flex-end;height:100%" data-tip="<b>${ymNice(r.k)}</b><br>${esc(P.provider)}: ${kr(r.clever)}<br>${esc(sm.altName)}: ${kr(r.alt)}<br>Clever You: ${kr(r.you)}<br>${fmt(r.total)} kWh${r.est ? ' (ude skønnet)' : ''} · heraf ude ${fmt(r.pub)}"><i style="flex:1;background:var(--s1);border-radius:3px 3px 0 0;height:${(r.clever / max * 100).toFixed(1)}%"></i><i style="flex:1;background:var(--s2);border-radius:3px 3px 0 0;height:${(r.alt / max * 100).toFixed(1)}%"></i></div>`).join('')}</div>
     <div style="display:flex;gap:6px;font-size:11px;color:var(--ink-3)">${sm.rows.map(r => `<span style="flex:1;text-align:center">${ymNice(r.k).split(' ')[0]}</span>`).join('')}</div>
-    <div class="legend" style="margin-top:6px"><span><i style="background:var(--s1)"></i>${esc(P.provider)}</span><span><i style="background:var(--s2)"></i>Betal pr. kWh, andet selskab</span></div>`;
+    <div class="legend" style="margin-top:6px"><span><i style="background:var(--s1)"></i>${esc(P.provider)}</span><span><i style="background:var(--s2)"></i>${esc(sm.altName)}</span></div>`;
   const miss = chgMissing(), trend = chgTrend(sm), src = (S.chg || {}).source;
   return `<div class="card"><h2 style="display:flex;gap:8px;align-items:center"><span style="flex:1">Ladeaftale-tjek ${chgMissing() ? `<span class="badge warn stb">⚠ ${esc(ymNice(chgMissing()))} mangler</span>` : stBadge(0, '', 'Opdateret')}<span class="hint">${esc(P.provider)} · seneste ${sm.n} måneder</span></span><button class="btn small" data-act="chgAdd">+ Tilføj måned</button></h2>
     ${src ? `<p class="muted" style="font-size:12.5px;margin:-4px 0 8px">🔄 ${esc(src)}</p>` : ''}
@@ -2346,13 +2353,14 @@ function chgCard(){
     ${!trend && sm.till3 > 250 ? `<div class="banner warn">Energitillægget er i snit ${kr(sm.till3)}/md de seneste 3 måneder. Holder det sig, så tjek igen om et par måneder.</div>` : ''}
     ${bars}
     <p class="muted" style="font-size:13px;margin:8px 0 0">Forventet ${esc(P.provider)} næste år: ca. <b>${kr(sm.fc)}/md</b> (abonnement + gns. energitillæg).${cl ? (knownChange(cl.l, +S.year + 1) ? ` Noteret i ↗ Priser ${+S.year + 1}: <b>${esc(knownLabel(cl.l.next).replace('Kendt ændring: ', ''))}</b>. <button class="btn small ghost" data-act="chgKnown" data-c="${cl.c.id}" data-l="${cl.l.id}" data-v="${Math.round(sm.fc / 10) * 10}">Ret til ${fmt(Math.round(sm.fc / 10) * 10)} kr</button>` : ` <button class="btn small" data-act="chgKnown" data-c="${cl.c.id}" data-l="${cl.l.id}" data-v="${Math.round(sm.fc / 10) * 10}">Brug i ↗ Priser ${+S.year + 1}</button>`) : ''}</p>
+    ${provSection(sm)}
     ${elSection()}
+    ${comboSection()}
     <details class="fold" style="margin-top:8px"><summary>Måneder og forudsætninger</summary>
-      <div class="tscroll" style="margin-top:6px"><table class="t" style="font-size:13px"><thead><tr><th>Måned</th><th>kWh i alt</th><th>Hjemme</th><th>Ude</th><th>Hjemme kr/kWh</th><th>Tillæg</th><th>${esc(P.provider)}</th><th>Andet selskab</th><th>Clever You</th><th></th></tr></thead><tbody>
+      <div class="tscroll" style="margin-top:6px"><table class="t" style="font-size:13px"><thead><tr><th>Måned</th><th>kWh i alt</th><th>Hjemme</th><th>Ude</th><th>Hjemme kr/kWh</th><th>Tillæg</th><th>${esc(P.provider)}</th><th>Bedste alternativ</th><th>Clever You</th><th></th></tr></thead><tbody>
       ${sm.rows.slice().reverse().map(r => `<tr><td>${ymNice(r.k)}</td><td class="num">${fmt(r.total)}${r.est ? '*' : ''}</td><td class="num">${fmt(r.home)}</td><td class="num">${fmt(r.pub)}</td><td class="num">${r.hp.toFixed(2).replace('.', ',')}${r.hpEst ? '†' : ''}</td><td class="num">${fmt(r.tillaeg)}</td><td class="num">${fmt(r.clever)}</td><td class="num">${fmt(r.alt)}</td><td class="num">${fmt(r.you)}</td><td><button class="btn ghost small" data-act="chgAdd" data-k="${r.k}">Ret</button></td></tr>`).join('')}</tbody></table></div>
       <p class="muted" style="font-size:12.5px">* Opladning ude er skønnet ud fra de andre måneder. ${esc(P.provider)}: abonnement + energitillæg – strømmen hjemme modregnes. Andet selskab: hjemme jeres faktiske elpris fra elregningen (Clevers modregning ÷ kWh)${sm.rows.some(r => r.hpEst) ? ` – † mangler, regnet med ${String(P.altHome).replace('.', ',')} kr/kWh` : ''}, ude ${String(P.altPublic).replace('.', ',')} kr/kWh og ladeboks ${P.altBox} kr/md. Clever You: ${P.youFixed} kr/md + jeres egen strømpris (+${String(P.youAdd).replace('.', ',')} kr ude).</p>
-      <button class="btn small" data-act="chgParams">Ret forudsætninger</button></details>
-    ${provSection(sm)}${comboSection()}</div>`;
+      <button class="btn small" data-act="chgParams">Ret forudsætninger</button></details></div>`;
 }
 function elRows(){ const ms = (S.chg || {}).months || {}; return Object.keys(ms).sort().filter(k => +ms[k].elKwh).map(k => { const x = ms[k]; return {k, kwh: +x.elKwh, house: Math.max(0, +x.elKwh - (+x.home || 0)), price: +x.elPrice || 0, bill: +x.elBill || 0, sub: +x.elSub || 0}; }); }
 function elSection(){
@@ -2365,7 +2373,7 @@ function elSection(){
   return `<div class="box" style="margin-top:12px"><h4>Elregningen (${esc(P.elProvider)}) <span class="hint">seneste ${n} måneder</span></h4>
     <div class="tiles t3">${tile('Elregning efter modregning', kr(bill), 'pr. år · ' + kr(bill / 12) + '/md')}${tile('Husstanden bruger', fmt(house) + ' kWh', 'pr. år (uden bilen)')}${tile('Elpris ' + ymNice(last.k), (last.price / 100).toFixed(2).replace('.', ',') + ' kr/kWh', 'spotpris inkl. moms' + (avgP ? ` · ${last.price >= avgP ? '+' : ''}${Math.round((last.price / avgP - 1) * 100)} % mod de 3 mdr. før` : ''))}</div>
     <div style="display:flex;gap:6px;align-items:flex-end;height:70px;margin:10px 0 4px">${rows.map(r => `<i style="flex:1;background:var(--s1);border-radius:3px 3px 0 0;height:${(r.bill / max * 100).toFixed(1)}%" data-tip="<b>${ymNice(r.k)}</b><br>Regning ${kr(r.bill)}<br>${fmt(r.kwh)} kWh i alt, husstand ${fmt(r.house)}<br>Elpris ${(r.price / 100).toFixed(2).replace('.', ',')} kr/kWh"></i>`).join('')}</div>
-    <p style="margin:6px 0 0;font-size:13.5px">${save > 150 ? `Et elselskab med ${P.elAltMarkup} øre i tillæg og ${P.elAltSub} kr/md kunne spare ca. <b>${kr(save)}</b> om året – men så modregnes ladeboksen ikke længere automatisk på elregningen.` : `<span class="st-good">✓ ${esc(P.elProvider)} er blandt de billigste</span> (spotpris + ${String(P.elMarkup).replace('.', ',')} øre, ${fmt(sub)} kr/md) og modregner ladeboksen automatisk.`}</p>${elProvSection()}</div>`;
+    <p style="margin:6px 0 0;font-size:13.5px">${provList('el').length ? `Sammenlign med andre elselskaber i listen herunder.` : save > 150 ? `Et elselskab med ${P.elAltMarkup} øre i tillæg og ${P.elAltSub} kr/md kunne spare ca. <b>${kr(save)}</b> om året – men så modregnes ladeboksen ikke længere automatisk på elregningen.` : `<span class="st-good">✓ ${esc(P.elProvider)} er blandt de billigste</span> (spotpris + ${String(P.elMarkup).replace('.', ',')} øre, ${fmt(sub)} kr/md) og modregner ladeboksen automatisk.`}</p>${elProvSection()}</div>`;
 }
 function chgModal(k){
   const now = new Date(); if (!k){ const keys = Object.keys((S.chg || {}).months || {}).sort(), d = new Date(now.getFullYear(), now.getMonth() - 1, 1), lim = ymKey(d.getFullYear(), d.getMonth());
@@ -2431,13 +2439,14 @@ const provCat = p => p.cat === 'el' ? 'el' : 'lade';
 const provLid = (id, cat) => (cat === 'el' ? 'eltilbud-' : 'ladetilbud-') + id;
 const provList = cat => Object.entries((S.chg || {}).providers || {}).filter(([, p]) => p && !p.hidden && provCat(p) === cat).map(([id, p]) => Object.assign({id}, p));
 const nDocsOf = lid => ((S.docs.lines || {})[lid] || []).length;
-function provYear(p, sm){
-  let s2 = 0; const fee = +p.fee || 0;
-  sm.rows.forEach(r => {
-    if (+p.incl > 0) s2 += fee + Math.max(0, r.total - p.incl) * (+p.excessKr > 0 ? +p.excessKr : r.hp);
-    else s2 += fee + r.home * (+p.homeKr > 0 ? +p.homeKr : r.hp + (+p.homeAdd || 0)) + r.pub * (+p.publicKr || 0); });
-  return s2 * 12 / sm.n + (+p.setup || 0) / PROV_SETUP_YEARS;
+// Én måned hos en ladeaftale (r fra chgRows). Clever One (cur): abonnement + tillæg – strømmen hjemme modregnes.
+function ladeMonth(L, r){
+  if (L.cur) return r.clever;
+  const fee = +L.fee || 0, setup = (+L.setup || 0) / (PROV_SETUP_YEARS * 12);
+  if (+L.incl > 0) return fee + setup + Math.max(0, r.total - L.incl) * (+L.excessKr > 0 ? +L.excessKr : r.hp);
+  return fee + setup + r.home * (+L.homeKr > 0 ? +L.homeKr : r.hp + (+L.homeAdd || 0)) + r.pub * (+L.publicKr || 0);
 }
+function provYear(p, sm){ return sm.rows.reduce((a, r) => a + ladeMonth(p, r), 0) * 12 / sm.n; }
 const elEff = (E, e) => +E.fixedKr > 0 ? +E.fixedKr : (e.price - (+chgP().elMarkup || 0) + (+E.markup || 0)) / 100; // kr/kWh for strømmen
 const elMonth = (E, e) => E.cur ? e.house * e.price / 100 + e.sub : (+E.fee || 0) + e.house * elEff(E, e);
 function elCur(rows){ const k = 12 / rows.length; return rows.reduce((a, r) => a + elMonth({cur: true}, r), 0) * k; }
@@ -2481,22 +2490,26 @@ function comboData(){
   const P = chgP(), lr = {}; chgRows().forEach(r => { lr[r.k] = r; });
   const months = elRows().filter(e => e.price && lr[e.k]).map(e => ({e, r: lr[e.k]})); if (!months.length) return null;
   const Ls = [{id: 'cur', cur: true, name: P.provider}].concat(provList('lade')), Es = [{id: 'cur', cur: true, name: P.elProvider}].concat(provList('el'));
-  const lm = (L, r) => L.cur ? r.clever : (+L.incl > 0 ? (+L.fee || 0) + Math.max(0, r.total - L.incl) * (+L.excessKr > 0 ? +L.excessKr : r.hp)
-    : (+L.fee || 0) + r.home * (+L.homeKr > 0 ? +L.homeKr : r.hp + (+L.homeAdd || 0)) + r.pub * (+L.publicKr || 0));
   const carD = (L, E, r, e) => !L.cur && !(+L.homeKr > 0) && !(+L.incl > 0) && !E.cur ? r.home * (elEff(E, e) - e.price / 100) : 0;
   const pairs = [];
   Ls.forEach(L => { let es = Es; const nd = String(L.needsEl || '').trim().toLowerCase();
     if (nd){ es = Es.filter(E => String(E.name || '').toLowerCase().includes(nd)); if (!es.length) es = [{id: 'need', cur: true, assumed: true, name: L.needsEl + ' (elpris ukendt – regnet som nu)'}]; }
     es.forEach(E => pairs.push({L, E})); });
-  const cost = (pr, ms) => ms.reduce((a, {e, r}) => a + lm(pr.L, r) + elMonth(pr.E, e) + carD(pr.L, pr.E, r, e) + ((+pr.L.setup || 0) + (+pr.E.setup || 0)) / (PROV_SETUP_YEARS * 12), 0);
+  const cost = (pr, ms) => ms.reduce((a, {e, r}) => a + ladeMonth(pr.L, r) + elMonth(pr.E, e) + carD(pr.L, pr.E, r, e) + (+pr.E.setup || 0) / (PROV_SETUP_YEARS * 12), 0);
   return {months, pairs, cost};
+}
+// Bedste samlede kombination de seneste op til 12 måneder (bruges af kortet og huskelisten).
+function comboBest(){
+  const cd = comboData(); if (!cd || cd.pairs.length < 2) return null;
+  const last = cd.months.slice(-12), k = 12 / last.length;
+  const list = cd.pairs.map(pr => Object.assign({}, pr, {yr: cd.cost(pr, last) * k})).sort((a, b) => a.yr - b.yr);
+  const cur = list.find(x => x.L.cur && x.E.cur && !x.E.assumed);
+  return cur ? {cd, last, list, cur, best: list[0], gain: cur.yr - list[0].yr} : null;
 }
 const comboName = pr => `${pr.L.name} + ${pr.E.name}`;
 function comboSection(){
-  const cd = comboData(); if (!cd || cd.pairs.length < 2) return '';
-  const P = chgP(), last = cd.months.slice(-12), k = 12 / last.length;
-  const list = cd.pairs.map(pr => Object.assign({}, pr, {yr: cd.cost(pr, last) * k})).sort((a, b) => a.yr - b.yr);
-  const cur = list.find(x => x.L.cur && x.E.cur && !x.E.assumed), best = list[0], gain = cur.yr - best.yr;
+  const cb = comboBest(); if (!cb) return '';
+  const P = chgP(), {cd, last, list, cur, best, gain} = cb;
   const years = [...new Set(cd.months.map(m => m.e.k.slice(0, 4)))].sort();
   const yrows = years.map(y => { const ms = cd.months.filter(m => m.e.k.startsWith(y)), c = cd.cost(cur, ms);
     const b = cd.pairs.map(pr => ({pr, v: cd.cost(pr, ms)})).sort((a, b2) => a.v - b2.v)[0];

@@ -378,6 +378,25 @@ body{overflow-x:clip}
 .provbox>summary .badge{white-space:normal;display:inline-block;max-width:100%;margin-top:4px;line-height:1.3}
 .prow .pv{min-width:0}
 .flag{flex:0 1 auto;min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+/* v72: mobil pr. person */
+.tover{border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-top:10px}
+.tover .thead,.tover .tsum,.tover .ttot{display:flex;align-items:center;gap:8px;padding:9px 12px}
+.tover .thead{background:var(--surface-2);font-size:11.5px;color:var(--ink-3);text-transform:uppercase;letter-spacing:.03em}
+.tover .tperson{border-top:1px solid var(--line)}
+.tover .tsum{cursor:pointer;list-style:none}
+.tover .tsum::-webkit-details-marker{display:none}
+.tover .tsum .pn::before{content:'▸';display:inline-block;width:14px;color:var(--ink-3);transition:transform .15s}
+.tover .tperson[open]>.tsum .pn::before{transform:rotate(90deg)}
+.tover .pn{flex:1;min-width:0;overflow-wrap:anywhere}
+.tover .tnum{display:grid;grid-template-columns:repeat(3,minmax(58px,auto));gap:6px;text-align:right;font-size:13.5px;flex:none;font-variant-numeric:tabular-nums}
+.tover .thead .tnum{font-size:11.5px}
+.tover .tbody{padding:2px 12px 10px 26px;font-size:13.5px}
+.tover .tbody p{margin:6px 0}
+.tover .tmini>div{display:flex;justify-content:space-between;gap:10px;padding:3px 0;border-bottom:1px dashed var(--line);font-size:13px}
+.tover .tsum .pn .muted{display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
+.tover .tperson[open]>.tsum .pn .muted{-webkit-line-clamp:unset}
+.tover .ttot{border-top:2px solid var(--line);background:var(--surface-2)}
+@media (max-width:420px){.tover .tnum{grid-template-columns:repeat(3,minmax(50px,auto));gap:4px;font-size:12.5px}.tover .thead,.tover .tsum,.tover .ttot{padding:8px 9px}}
 /* v67: andre udbydere */
 .plist{display:flex;flex-direction:column;gap:6px;margin:4px 0}
 .prow{display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border:1px solid var(--line);border-radius:10px}

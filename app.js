@@ -3177,50 +3177,80 @@ function telOptions(){
     const others = L.map((l, i) => i).filter(i => !cr || i !== cr.ci), mi = others.filter(i => L[i].musik && ch[i].inc);
     let best = null;
     for (let m = 0; m < (1 << mi.length); m++){
-      let mo = 0, ext = cr && L[cr.ci].musik && !cMus ? 1 : 0; const lines = [];
+      const lines = []; let pkShare = 0;
       L.forEach((l, i) => {
-        if (cr && i === cr.ci){ lines.push({who: l.who, name: cr.p.name, kr: telPm(cr.p)}); mo += telPm(cr.p); return; }
+        if (cr && i === cr.ci){ const pm = telPm(cr.p), own = Math.min(pm, cr.p.mobPart != null && cr.p.mobPart !== '' ? +cr.p.mobPart : telPm(ch[i].exc));
+          pkShare = pm - own; lines.push({id: l.id, who: l.who, name: cr.p.name, kr: own, carrier: true, mus: l.musik && !cMus}); return; }
         const k = mi.indexOf(i), useInc = k >= 0 && (m >> k & 1), p = useInc ? ch[i].inc : ch[i].exc;
-        if (l.musik && !telIncl(p, 'musik')) ext++;
-        lines.push({who: l.who, name: p.name, kr: telPm(p)}); mo += telPm(p);
+        lines.push({id: l.id, who: l.who, name: p.name, kr: telPm(p), mus: l.musik && !telIncl(p, 'musik')});
       });
-      const st = sep(rest); if (ext) st.push({name: MF > 0 && MF < ext * MK ? 'Musik – familieabonnement' : 'Musik × ' + ext, kr: musCost(ext)});
-      mo += st.reduce((a, x) => a + x.kr, 0);
-      if (!best || mo < best.mo) best = {lines, stream: st, pk: cr ? cr.p : null, who: cr ? L[cr.ci].who : '', got, mo};
+      const ext = lines.filter(x => x.mus).length, fam = MF > 0 && MF < ext * MK;
+      lines.forEach(x => { if (x.mus){ x.kr += musCost(ext) / ext; x.name += fam ? ' + musik (andel af familieabonnement)' : ' + musik købt separat'; } });
+      const st = sep(rest), mo = lines.reduce((t, x) => t + x.kr, 0) + pkShare + st.reduce((t, x) => t + x.kr, 0);
+      if (!best || mo < best.mo) best = {lines, stream: st, pk: cr ? cr.p : null, who: cr ? L[cr.ci].who : '', pkShare, got, mo};
     }
     out.push(best);
   });
-  out.forEach(o => { o.unk = o.stream.filter(x => x.unk).map(x => x.name); });
+  out.forEach(o => { o.unk = o.stream.filter(x => x.unk).map(x => x.name); o.shared = o.pkShare + o.stream.reduce((t, x) => t + x.kr, 0); });
   out.sort((a, b) => a.mo - b.mo);
   const seen = new Set(); return out.filter(o => { const k = o.lines.map(x => x.name).join('|') + '#' + o.stream.map(x => x.name).join('|'); if (seen.has(k)) return false; seen.add(k); return true; });
 }
+// Nu: hver persons egen del (mobFee = mobildelen, hvis abonnementet også bærer fælles streaming) og den fælles streaming.
+const telOwnNow = l => l.mobFee != null && l.mobFee !== '' ? +l.mobFee : +l.fee || 0;
+const telSharedNow = () => telLines().reduce((a, l) => a + (+l.fee || 0) - telOwnNow(l), 0) + (+((S.tel || {}).extra) || 0);
 const telNow = () => telLines().reduce((a, l) => a + (+l.fee || 0), 0) + (+((S.tel || {}).extra) || 0);
 function telBest(){ const o = telOptions(), now = telNow(); if (!o.length || !now) return null; return {best: o[0], now, gain: (now - o[0].mo) * 12}; }
+// Andre muligheder for én person (rene mobilabonnementer med nok data, billigste først).
+function telAltsFor(l){
+  const MK = telMusikKr();
+  return telProv().filter(p => p.cat === 'mobil' && telGbOk(p, l)).map(p => ({name: p.name, kr: telPm(p) + (l.musik && !telIncl(p, 'musik') ? MK : 0), mus: l.musik && !telIncl(p, 'musik'), p}))
+    .sort((a, b) => a.kr - b.kr).slice(0, 4);
+}
 function telCard(){
   const T = S.tel || {}, L = telLines(), sv = telSvc(), pr = telProv(), opts = telOptions(), now = telNow(), mr = T.marketRun;
   const dd = d => d ? dkDate(String(d).slice(0, 10)) : '';
   if (!L.length) return `<div class="card" id="telCard"><h2>Mobil og streaming</h2><p class="muted">Claude har ikke hentet jeres abonnementer endnu. Tryk på knappen, så finder Claude dem i jeres mails og henter markedspriser ${esc(readWhen())}.</p>${telMarketReq() ? `<span class="badge">⏳ Bestilt</span>` : '<button class="btn small" data-act="telMarket">🔄 Bed Claude hente abonnementer og markedspriser</button>'}</div>`;
   const b = opts[0], gain = b ? (now - b.mo) * 12 : 0;
-  const optRow = (o, i) => `<div class="prow${i === 0 ? ' cur' : ''}"><div class="pn"><b>${i === 0 ? '★ ' : ''}${o.pk ? esc(o.pk.name) + ' (' + esc(o.who) + ')' : 'Rene mobilabonnementer + streaming købt direkte'}</b>${Math.abs(o.mo - now) < 1 ? ' <span class="badge">det I har nu</span>' : ''}<br><span class="muted" style="font-size:12px">${o.lines.map(x => esc(x.who) + ': ' + esc(x.name) + ' ' + kr(x.kr)).join(' · ')}</span>${o.stream.length ? `<br><span class="muted" style="font-size:12px">Direkte: ${o.stream.map(x => esc(x.name) + ' ' + (x.unk ? 'pris ukendt' : kr(x.kr))).join(' · ')}</span>` : ''}${o.got && o.got.length ? `<br><span class="muted" style="font-size:12px">I pakken: ${esc(o.got.join(', '))}</span>` : ''}</div>
+  const md = v => kr(v).replace(' kr', '') + ' kr', dTag = (n, x) => Math.abs(n - x) < 0.5 ? '<span class="muted">samme</span>' : n > x ? `<span class="st-good">−${md(n - x)}</span>` : `<span class="st-warn">+${md(x - n)}</span>`;
+  const head = (title, sub, n, x) => `<summary class="tsum"><span class="pn"><b>${title}</b><br><span class="muted" style="font-size:12px">${sub}</span></span><span class="tnum"><span>${md(n)}</span><span>${x == null ? '–' : md(x)}</span><span>${x == null ? '' : dTag(n, x)}</span></span></summary>`;
+  const person = l => { const bl = b ? b.lines.find(x => x.id === l.id) : null, own = telOwnNow(l), alts = telAltsFor(l);
+    return `<details class="tperson" id="telP-${esc(l.id)}">${head(esc(l.who), esc(l.plan || '–'), own, bl ? bl.kr : null)}
+      <div class="tbody">
+        <p><b>Nu:</b> ${esc(l.plan || '–')} – ${md(+l.fee || 0)}/md${own !== (+l.fee || 0) ? ` <span class="muted">(heraf mobil ${md(own)}, resten er fælles streaming)</span>` : ''}</p>
+        <p><b>Behov:</b> ${+l.gb ? fmt(l.gb) + ' GB data' : 'data ukendt'}${l.musik ? ' · musik' : ' · ingen musik'}${l.carry ? ' · har familiens streaming' : ''} <button class="btn ghost small" data-act="telLine" data-id="${esc(l.id)}">Ret</button></p>
+        ${bl ? `<p><b>Billigste samlet:</b> ${esc(bl.name)} – ${md(bl.kr)}/md${bl.carrier ? ' <span class="muted">(mobildelen af pakken – resten tæller under fælles streaming)</span>' : ''}</p>` : ''}
+        ${alts.length ? `<p style="margin-bottom:2px"><b>Rene mobilabonnementer, der dækker behovet:</b></p><div class="tmini">${alts.map(a => `<div><span>${esc(a.name)}${a.mus ? ' <span class="muted">+ musik</span>' : ''}</span><span>${md(a.kr)}</span></div>`).join('')}</div>` : '<p class="muted">Intet abonnement i listen dækker data-behovet.</p>'}
+      </div></details>`; };
+  const shNow = telSharedNow(), carrier = L.find(l => l.carry);
+  const shared = `<details class="tperson" id="telShared">${head('📺 Fælles streaming', b ? (b.pk ? 'via ' + esc(b.pk.name) + (b.stream.length ? ' + direkte' : '') : 'købt direkte hos tjenesterne') : '', shNow, b ? b.shared : null)}
+    <div class="tbody">
+      <p><b>Nu:</b> ${carrier ? 'på ' + esc(carrier.who) + 's abonnement – ' + md(+carrier.fee - telOwnNow(carrier)) + '/md' : md(shNow) + '/md'}${+T.extra ? ` + separate abonnementer ${md(+T.extra)}/md` : ''}</p>
+      ${b ? `${b.pk ? `<p><b>I pakken</b> (${esc(b.who)}, andel ${md(b.pkShare)}/md): ${esc((b.got || []).join(', ') || '–')}</p>` : ''}
+      ${b.stream.length ? `<p style="margin-bottom:2px"><b>Købt direkte:</b></p><div class="tmini">${b.stream.map(x => `<div><span>${esc(x.name)}</span><span>${x.unk ? 'pris ukendt' : md(x.kr)}</span></div>`).join('')}</div>` : ''}` : ''}
+      <p class="muted" style="font-size:12px">Tjenesterne deles i familien via profiler. Vælg hvilke I vil have under “Streaming I vil have”.</p>
+    </div></details>`;
+  const optRow = (o, i) => `<div class="prow"><div class="pn"><b>${o.pk ? esc(o.pk.name) + ' (' + esc(o.who) + ')' : 'Rene mobilabonnementer + streaming købt direkte'}</b>${Math.abs(o.mo - now) < 1 ? ' <span class="badge">det I har nu</span>' : ''}<br><span class="muted" style="font-size:12px">${o.lines.map(x => esc(x.who) + ' ' + md(x.kr)).join(' · ')} · streaming ${md(o.shared)}</span></div>
     <div class="pv"><b>${kr(o.mo * 12)}</b><span style="font-size:12px">${o.mo < now ? `<span class="st-good">${kr((now - o.mo) * 12)} billigere</span>` : `<span class="muted">${kr((o.mo - now) * 12)} dyrere</span>`}</span></div></div>`;
-  const lineRow = l => `<div class="prow"><div class="pn"><b>${esc(l.who)}</b><br><span class="muted" style="font-size:12px">Nu: ${esc(l.plan || '–')} · ${kr(+l.fee || 0)}/md</span><br><span style="font-size:12px">Behov: ${+l.gb ? fmt(l.gb) + ' GB' : 'data ukendt'}${l.musik ? ' · musik' : ''}${l.carry ? ' · har streamingen' : ''}</span></div><div class="pv"><button class="btn ghost small" data-act="telLine" data-id="${esc(l.id)}">Ret</button></div></div>`;
   const svcRow = s => `<label class="prow" style="cursor:pointer"><div class="pn"><input type="checkbox" data-act="telNeed" data-id="${esc(s.id)}"${s.need ? ' checked' : ''}> <b>${esc(s.name)}</b>${s.note ? `<br><span class="muted" style="font-size:12px">${esc(s.note)}</span>` : ''}</div><div class="pv"><span style="font-size:12.5px">${s.kr == null || s.kr === '' ? 'pris ukendt' : kr(+s.kr) + '/md'}</span><button class="btn ghost small" data-act="telSvcEdit" data-id="${esc(s.id)}">Ret</button></div></label>`;
   const provRow = p => { const nd = nDocsOf(telLid(p.id));
     const m = [p.kind === 'tilbud' ? '📝 Jeres tilbud' : '🌐 Markedspris', dd(p.date), nd ? '📎 ' + nd : '', p.cat === 'pakke' ? 'mobil + streaming' : 'kun mobil', p.gb ? fmt(p.gb) + ' GB' : p.gbFree ? 'fri data' : '', (p.includes || []).length ? 'inkl. ' + (p.includes || []).map(k => ((T.svc || {})[k] || {}).name || (k === 'musik' ? 'musik' : k)).join(', ') : '', +p.pick ? fmt(p.pick) + ' valgfrie tjenester' : '', +p.binding ? 'binding ' + fmt(p.binding) + ' mdr' : ''].filter(Boolean).map(esc).join(' · ');
     return `<div class="prow"><div class="pn"><b>${esc(p.name || 'Uden navn')}</b><br><span class="muted" style="font-size:12px">${m}</span>${p.note ? `<br><span class="muted" style="font-size:12px">${esc(p.note)}</span>` : ''}</div><div class="pv"><b>${kr(+p.fee || 0)}/md</b><button class="btn ghost small" data-act="telEdit" data-id="${esc(p.id)}">Ret</button></div></div>`; };
-  return `<div class="card" id="telCard"><h2>Mobil og streaming <span class="hint">${L.length} abonnementer · pr. år</span></h2>
-    <div class="tiles t3 mini">${tile('I betaler nu', kr(now * 12), kr(now) + '/md' + (T.nowNote ? ' · ' + esc(T.nowNote) : ''))}${tile('Billigste der dækker behovet', b ? kr(b.mo * 12) : '–', b ? (b.pk ? esc(b.pk.name) : 'mobil + streaming direkte') : 'mangler priser')}${tile('Forskel', b ? (gain > 0 ? `<span class="st-good">${kr(gain)}</span>` : kr(gain)) : '–', gain > 0 ? 'kan spares pr. år' : 'I har en god pris')}</div>
-    ${b && b.unk.length ? `<p class="muted" style="font-size:12.5px">⚠ Pris mangler for ${esc(b.unk.join(', '))} – den er ikke regnet med. Ret prisen under “Jeres behov”.</p>` : ''}
-    <details class="fold provbox" id="telOpts" open><summary>Bedste opsætninger (${Math.min(4, opts.length)} af ${opts.length})</summary><div class="plist">${opts.slice(0, 4).map(optRow).join('') || '<p class="muted">Ingen opsætning dækker behovet med de priser, appen kender.</p>'}</div>
-      <p class="muted" style="font-size:12px;margin:6px 0 0">Streamingtjenester deles i familien via profiler, så de købes kun én gang. Musik er personlig. Oprettelse fordeles over ${TEL_SETUP_MONTHS} mdr. Kampagnepriser tæller ikke med.</p></details>
-    <details class="fold provbox" id="telNeeds"><summary>Jeres behov – ret dem, når de ændrer sig</summary>
-      <p class="muted" style="font-size:13px;margin:6px 0">Sæt flueben ved de tjenester, I faktisk bruger, og ret data-behovet pr. person. Beregningen følger med med det samme.</p>
-      <div class="plist">${L.map(lineRow).join('')}</div>
-      <h3 style="margin:12px 0 4px;font-size:14px">Streaming I vil have</h3><div class="plist">${sv.map(svcRow).join('')}</div>
+  return `<div class="card" id="telCard"><h2>Mobil og streaming <span class="hint">${L.length} abonnementer</span></h2>
+    <div class="tiles t3 mini">${tile('I betaler nu', kr(now * 12), kr(now) + '/md' + (T.nowNote ? ' · ' + esc(T.nowNote) : ''))}${tile('Billigste der dækker behovet', b ? kr(b.mo * 12) : '–', b ? kr(b.mo) + '/md' : 'mangler priser')}${tile('Forskel', b ? (gain > 0 ? `<span class="st-good">${kr(gain)}</span>` : kr(gain)) : '–', gain > 0 ? 'kan spares pr. år' : 'I har en god pris')}</div>
+    ${b && b.unk.length ? `<p class="muted" style="font-size:12.5px">⚠ Pris mangler for ${esc(b.unk.join(', '))} – den er ikke regnet med. Ret prisen under “Streaming I vil have”.</p>` : ''}
+    <div class="tover" id="telOver"><div class="thead"><span>Pr. person · kr/md</span><span class="tnum"><span>Nu</span><span>Bedst</span><span>Forskel</span></span></div>
+      ${L.map(person).join('')}${shared}
+      <div class="ttot"><span class="pn"><b>I alt pr. måned</b><br><span class="muted" style="font-size:12px">pr. år: ${kr(now * 12)} → ${b ? kr(b.mo * 12) : '–'}</span></span><span class="tnum"><span><b>${md(now)}</b></span><span><b>${b ? md(b.mo) : '–'}</b></span><span>${b ? dTag(now, b.mo) : ''}</span></span></div>
+      <p class="muted" style="font-size:12px;margin:6px 0 0">Tryk på en person for detaljer og andre muligheder. “Bedst” er den billigste samlede opsætning – ikke nødvendigvis det billigste for hver person alene, fordi musik og streaming kan ligge i en pakke.</p></div>
+    <details class="fold provbox" id="telOpts"><summary>Andre samlede opsætninger (${Math.max(0, Math.min(4, opts.length))})</summary><div class="plist">${opts.slice(0, 4).map(optRow).join('') || '<p class="muted">Ingen opsætning dækker behovet med de priser, appen kender.</p>'}</div>
+      <p class="muted" style="font-size:12px;margin:6px 0 0">Oprettelse fordeles over ${TEL_SETUP_MONTHS} mdr. Kampagnepriser tæller ikke med.</p></details>
+    <details class="fold provbox" id="telNeeds"><summary>Streaming I vil have</summary>
+      <p class="muted" style="font-size:13px;margin:6px 0">Sæt flueben ved de tjenester, I faktisk bruger. Data og musik pr. person retter du under personen ovenfor.</p>
+      <div class="plist">${sv.map(svcRow).join('')}</div>
       <p class="muted" style="font-size:12px;margin:6px 0 0">Musik købt separat: ${kr(telMusikKr())}/md pr. person${+T.musikFamKr ? ' eller ' + kr(+T.musikFamKr) + '/md for et familieabonnement' : ''}. Priserne er normalpriser uden kampagne.</p></details>
     <details class="fold provbox" id="telProvBox"><summary>Abonnementer og tilbud på markedet (${pr.length})</summary>
       <p class="muted" style="font-size:13px;margin:6px 0">Markedspriser, Claude har fundet, og tilbud, I selv har fået. Appen prøver alle kombinationer mod jeres behov.</p>
-      <div class="plist">${pr.sort((a, b) => (+a.fee || 0) - (+b.fee || 0)).map(provRow).join('') || '<p class="muted" style="font-size:13px">Ingen endnu.</p>'}</div>
+      <div class="plist">${pr.sort((x, y) => (+x.fee || 0) - (+y.fee || 0)).map(provRow).join('') || '<p class="muted" style="font-size:13px">Ingen endnu.</p>'}</div>
       <p class="muted" style="font-size:12px;margin:6px 0">${mr ? `Markedspriser fundet af Claude på nettet ${esc(dd(mr))} – de er vejledende.` : ''} Tjek binding og behold jeres numre ved et skifte. Hent altid den aktuelle pris, før I skifter.</p>
       <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn small" data-act="telEdit">+ Tilføj tilbud</button>${telMarketReq() ? `<span class="badge">⏳ Bestilt – Claude finder markedspriser ${esc(readWhen())}</span>` : '<button class="btn small ghost" data-act="telMarket">🔄 Bed Claude opdatere markedspriser</button>'}</div></details></div>`;
 }
@@ -3237,7 +3267,7 @@ function telLineModal(id){
     <label class="field" style="margin-top:10px;flex-direction:row;gap:8px;align-items:center"><input type="checkbox" id="tl-musik"${l.musik ? ' checked' : ''}> Skal have musik (fx Spotify)</label>
     <div class="acts"><span class="sp"></span><button class="btn" data-act="close">Annuller</button><button class="btn primary" data-act="tlSave">Gem</button></div>`, () => {
     MODAL_ACTS = { tlSave(){ const n = k => { const t = $('#tl-' + k).value.trim(); return t === '' ? null : parseNum(t); };
-      telPut('lines', id, Object.assign(l, {plan: $('#tl-plan').value.trim(), fee: n('fee'), gb: n('gb'), musik: $('#tl-musik').checked, by: 'app'})); closeModal(); render(); telReopen(op.concat('telNeeds')); toast('Gemt'); } };
+      telPut('lines', id, Object.assign(l, {plan: $('#tl-plan').value.trim(), fee: n('fee'), gb: n('gb'), musik: $('#tl-musik').checked, by: 'app'})); closeModal(); render(); telReopen(op.concat('telP-' + id)); toast('Gemt'); } };
   });
 }
 function telSvcModal(id){

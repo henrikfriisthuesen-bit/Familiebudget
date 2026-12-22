@@ -1924,6 +1924,7 @@ function reminderItems(b){
   { const nd = S.years[String(new Date().getFullYear() + 1)]; if (nd && nd.draft && String(+b.year) !== nd.year + '' ) { const sc = saldoCheck(nd); items.push(['📝', `Udkast til budget ${nd.year} står klar – gennemse og godkend${sc && !sc.ok ? ` (laveste saldo ${kr(sc.min)} i ${MONL[sc.minM]} – hæv overførslen ${kr(sc.per)} pr. person i ${sc.minM ? 'januar–' + MONL[sc.minM] : 'januar'})` : ''}`, 'year2', String(nd.year)]); } }
   { const nf = openFinds().length; if (nf) items.push(['🧾', `${nf} prisændring${nf > 1 ? 'er' : ''} fundet i jeres mails – gennemse`, 'act', 'finds']); }
   try { const tb = telBest(); if (tb && tb.gain >= 600) items.push(['📱', `Mobil og streaming: ca. ${kr(tb.gain)} billigere om året med ${tb.best.pk ? tb.best.pk.name : 'rene mobilabonnementer + streaming købt direkte'} – se Spar → Mobil`, 'href', '#besparelser/telCard', 'opt']); } catch (e){}
+  try { const ob = ownBox(); if (ob && ob.turned) items.push(['🔌', `Egen ladeboks uden abonnement ville have været ca. ${kr(ob.last.clever - ob.last.own)} billigere end ${chgP().provider} de seneste 12 måneder – se El`, 'href', '#el/ownBox', 'opt']); } catch (e){}
   { const mk = chgMissing(); if (mk) items.push(['🔌', `Notér opladning for ${ymNice(mk)} i Ladeaftale-tjek`, 'act', 'chgAdd']); const cb = comboBest(), sm = chgSummary();
     if (cb){ if (cb.gain > chgP().threshold) items.push(['🔌', `Opladning + el: ${cb.best.L.name} + ${cb.best.E.name} er ca. ${kr(cb.gain)} billigere om året end det, I har nu – se El`, 'href', '#el/comboBox', 'opt']); }
     else { const fc = chgFc(), d = fc || sm; if (d && d.diff > chgP().threshold) items.push(['🔌', `${chgP().provider} koster ca. ${kr(d.diff)} mere om året end ${d.bestName}${fc ? ' (helårsestimat)' : ''} – se Ladeaftale-tjek`, 'href', '#el', 'opt']); } }
@@ -2296,7 +2297,7 @@ function svTotals(items){
 }
 function updateSvSummary(){ const t = svTotals(analyze(B())); const r = $('[data-sv="real"]'); if (r) r.textContent = kr(t.real); }
 /* ---------- LADEAFTALE-TJEK ---------- */
-const CHG_DEF = {provider: 'Clever One', altHome: 1.05, altPublic: 2.6, altBox: 120, youFixed: 240, youAdd: 0.15, threshold: 1000, elProvider: 'Clever Power', elMarkup: 0, elAltSub: 18, elAltMarkup: 0};
+const CHG_DEF = {provider: 'Clever One', altHome: 1.05, altPublic: 2.6, altBox: 120, youFixed: 240, youAdd: 0.15, threshold: 1000, elProvider: 'Clever Power', elMarkup: 0, elAltSub: 18, elAltMarkup: 0, ownPublic: 3.6};
 const chgP = () => Object.assign({}, CHG_DEF, (S.chg || {}).params || {});
 const ymKey = (y, m) => y + '-' + String(m + 1).padStart(2, '0');
 const ymNice = k => { const [y, m] = k.split('-').map(Number); return MONL[m - 1].slice(0, 3) + ' ' + String(y).slice(2); };
@@ -2360,6 +2361,7 @@ function chgCard(){
     ${bars}
     <p class="muted" style="font-size:13px;margin:8px 0 0">Forventet ${esc(P.provider)} næste år: ca. <b>${kr(fcMd)}/md</b> (abonnement + ${fc && fc.pf.M ? 'statistisk estimeret' : 'gns.'} energitillæg).${cl ? (knownChange(cl.l, +S.year + 1) ? ` Noteret i ↗ Priser ${+S.year + 1}: <b>${esc(knownLabel(cl.l.next).replace('Kendt ændring: ', ''))}</b>. <button class="btn small ghost" data-act="chgKnown" data-c="${cl.c.id}" data-l="${cl.l.id}" data-v="${Math.round(fcMd / 10) * 10}">Ret til ${fmt(Math.round(fcMd / 10) * 10)} kr</button>` : ` <button class="btn small" data-act="chgKnown" data-c="${cl.c.id}" data-l="${cl.l.id}" data-v="${Math.round(fcMd / 10) * 10}">Brug i ↗ Priser ${+S.year + 1}</button>`) : ''}</p>
     ${provSection(sm)}
+    ${ownBoxSection()}
     ${elSection()}
     ${comboSection()}
     <details class="fold" style="margin-top:8px"><summary>Måneder og forudsætninger</summary>
@@ -2424,12 +2426,13 @@ function chgParamsModal(){
     <div class="row2" style="margin-top:10px">${f('cpH', 'Elpris hjemme, når elregningen mangler (kr/kWh)', P.altHome, 'ellers bruges jeres faktiske pris fra elregningen')}${f('cpP', 'Andet selskab – ude (kr/kWh)', P.altPublic)}</div>
     <div class="row2" style="margin-top:10px">${f('cpB', 'Ladeboks leje/service (kr/md)', P.altBox)}${f('cpYF', 'Clever You (kr/md)', P.youFixed)}</div>
     <div class="row2" style="margin-top:10px">${f('cpYA', 'Clever You – tillæg ude (kr/kWh)', P.youAdd)}${f('cpT', 'Skift-grænse (kr/år)', P.threshold, 'advarsel når alternativet er så meget billigere')}</div>
+    <div class="row2" style="margin-top:10px">${f('cpOP', 'Egen ladeboks – ude uden abonnement (kr/kWh)', P.ownPublic, 'bruges i “Egen ladeboks uden abonnement”')}</div>
     <h4 style="margin:14px 0 6px;font-size:14px">Elaftale</h4>
     <label class="field">Nuværende elselskab<input class="inp" id="cpElP" value="${esc(P.elProvider)}"></label>
     <div class="row3" style="margin-top:10px">${f('cpElM', 'Nuværende tillæg (øre/kWh)', P.elMarkup)}${f('cpElAS', 'Alternativ abonnement (kr/md)', P.elAltSub)}${f('cpElAM', 'Alternativ tillæg (øre/kWh)', P.elAltMarkup)}</div>
     <div class="acts"><button class="btn ghost" data-act="cpReset">Standard</button><span class="sp"></span><button class="btn" data-act="close">Annuller</button><button class="btn primary" data-act="cpSave">Gem</button></div>`, () => {
     MODAL_ACTS = {
-      cpSave(){ const n = id => parseNum($(id).value); S.chg = Object.assign({months: {}}, S.chg, {params: {provider: $('#cpProv').value.trim() || 'Clever One', altHome: n('#cpH'), altPublic: n('#cpP'), altBox: n('#cpB'), youFixed: n('#cpYF'), youAdd: n('#cpYA'), threshold: n('#cpT'), elProvider: $('#cpElP').value.trim() || 'Clever Power', elMarkup: n('#cpElM'), elAltSub: n('#cpElAS'), elAltMarkup: n('#cpElAM')}}); saveChg(); closeModal(); render(); },
+      cpSave(){ const n = id => parseNum($(id).value); S.chg = Object.assign({months: {}}, S.chg, {params: {provider: $('#cpProv').value.trim() || 'Clever One', altHome: n('#cpH'), altPublic: n('#cpP'), altBox: n('#cpB'), youFixed: n('#cpYF'), youAdd: n('#cpYA'), threshold: n('#cpT'), elProvider: $('#cpElP').value.trim() || 'Clever Power', elMarkup: n('#cpElM'), elAltSub: n('#cpElAS'), elAltMarkup: n('#cpElAM'), ownPublic: n('#cpOP')}}); saveChg(); closeModal(); render(); },
       cpReset(){ S.chg = Object.assign({months: {}}, S.chg); delete S.chg.params; saveChg(); closeModal(); render(); }
     };
   });
@@ -2532,6 +2535,30 @@ function chgFc(){
 function fcNote(fc){
   const M = fc.pf.M;
   return `<p class="muted" style="font-size:12.5px;margin:8px 0 0">📈 <b>Helårsestimat ${esc(fcLabel(fc.nm))}:</b> forbrug og elpris pr. måned er gennemsnittet af samme måned i jeres tal (${fc.pf.nData} måneder). ${M ? `Energitillægget er estimeret statistisk til ca. <b>${kr(fc.till)}</b> – ca. ${String(Math.round(M.a * 100) / 100).replace('.', ',')} kr pr. kWh for hver krone, elprisen ligger over ${String(M.b.toFixed(2)).replace('.', ',')} kr/kWh (ud fra ${M.n} måneder).` : 'Der er endnu for få måneder med energitillæg til at estimere det – det regnes som 0.'}</p>`;
+}
+/* ---------- EGEN LADEBOKS UDEN ABONNEMENT ----------
+   Hvad havde opladningen kostet, hvis I ejede ladeboksen og intet abonnement havde? Hjemme: jeres faktiske elpris
+   (Clevers modregning ÷ kWh). Ude: almindelig pris uden abonnement (ownPublic). Boksens købspris er ikke med. */
+function ownBox(){
+  const P = chgP(), op = +P.ownPublic > 0 ? +P.ownPublic : 3.6, rows = chgRows();
+  if (!rows.length) return null;
+  const own = (r, pp) => r.home * r.hp + r.pub * pp;
+  const sum = (rs, pp) => ({n: rs.length, clever: rs.reduce((a, r) => a + r.clever, 0), own: rs.reduce((a, r) => a + own(r, pp == null ? op : pp), 0), est: rs.filter(r => r.est || r.hpEst).length, from: rs[0].k, to: rs[rs.length - 1].k});
+  const years = {}; rows.forEach(r => (years[r.k.slice(0, 4)] = years[r.k.slice(0, 4)] || []).push(r));
+  const last = rows.slice(-12), L = sum(last);
+  return {op, last: L, lo: sum(last, 2.6), hi: sum(last, Math.max(op, 4.2)), years: Object.keys(years).sort().reverse().map(y => Object.assign({y}, sum(years[y]))),
+    turned: L.n >= 6 && L.own < L.clever};
+}
+function ownBoxSection(){
+  const o = ownBox(); if (!o) return '';
+  const P = chgP(), res = x => { const d = x.own - x.clever; return d >= 0 ? `<span class="st-good">${esc(P.provider)} ${kr(d)} billigere</span>` : `<span class="st-warn">Egen boks ${kr(-d)} billigere</span>`; };
+  const row = (t, sub, x, cur) => `<div class="prow${cur ? ' cur' : ''}"><div class="pn"><b>${t}</b> <span class="muted" style="font-size:12px">${sub}</span><br><span style="font-size:13px">${res(x)}</span><br><span class="muted" style="font-size:12px">${esc(P.provider)} ${kr(x.clever)} · egen boks ${kr(x.own)}${x.est ? ' · ' + x.est + ' md. med skøn' : ''}</span></div></div>`;
+  const L = o.last, per = L.n < 12 ? ` (kun ${L.n} mdr.)` : '';
+  return `<details class="fold provbox" id="ownBox" style="margin-top:8px"${o.turned ? ' open' : ''}><summary>Egen ladeboks uden abonnement – år for år${o.turned ? ` <span class="badge warn">Egen boks ${kr(L.own - L.clever < 0 ? L.clever - L.own : 0)} billigere</span>` : ` <span class="badge">${esc(P.provider)} ${kr(L.own - L.clever)} billigere</span>`}</summary>
+    <p class="muted" style="font-size:13px;margin:6px 0">Hvad havde opladningen kostet, hvis I ejede ladeboksen og intet abonnement havde? Opdateres hver måned med de faktiske tal.</p>
+    <div class="plist">${row('Seneste 12 måneder' + per, esc(ymNice(L.from)) + ' – ' + esc(ymNice(L.to)), L, true)}
+      ${o.years.map(x => row(esc(x.y), x.n === 12 ? 'hele året' : x.n + ' mdr. med tal', x)).join('')}</div>
+    <p class="muted" style="font-size:12px;margin:6px 0 0">Seneste 12 mdr. med anden pris ude: 2,60 kr/kWh → egen boks ${kr(o.lo.own)} · ${Math.max(o.op, 4.2).toFixed(2).replace('.', ',')} kr/kWh → ${kr(o.hi.own)}. ${esc(P.provider)}: abonnement + energitillæg. Egen boks: strømmen hjemme til jeres faktiske elpris (nettarif, afgift og moms med) + opladning ude til ${o.op.toFixed(2).replace('.', ',')} kr/kWh uden abonnement (ret under Forudsætninger). Boksens købspris (typisk 4.000–8.000 kr inkl. installation) er ikke med. Bliver egen boks billigere over de seneste 12 måneder, kommer det på huskelisten.</p></details>`;
 }
 function provSection(sm){
   const P = chgP(), fc = chgFc();

@@ -3,6 +3,7 @@
 (() => {
   'use strict';
   window.STANDALONE = true;
+  try { const th = localStorage.getItem('fb.theme'); if (th === 'light' || th === 'dark') document.documentElement.dataset.theme = th; } catch (e) {}
   const KEY = 'familiebudget.data.v1', CFG = 'familiebudget.sync.v1';
   const clone = o => JSON.parse(JSON.stringify(o));
   const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
@@ -282,7 +283,7 @@
   document.addEventListener('click', e => { if (e.target.closest('[data-act="syncSetup"]')){ e.preventDefault(); openSetup(); } });
 
   /* ---------- ny version ---------- */
-  const APP_VERSION = 'familiebudget-v73';
+  const APP_VERSION = 'familiebudget-v74';
   let verShown = false, verChecked = 0;
   async function checkVersion(){
     if (verShown || !navigator.onLine || Date.now() - verChecked < 5 * 60e3) return; verChecked = Date.now();

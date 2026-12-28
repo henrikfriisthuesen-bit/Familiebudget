@@ -695,6 +695,7 @@ function vBudget(){
       <button class="btn small" data-act="import">Importér Excel</button>
       <button class="btn small" data-act="backup">Sikkerhedskopi / gendan</button>
       ${window.FBHistory ? '<button class="btn small" data-act="history">🕘 Versionshistorik – fortryd ændringer</button>' : ''}
+      <button class="btn small" data-act="themeModal">◐ Lys / mørk visning</button>
     </div></details>
   </div></div>` + draftBanner(b) + riseCard(b) + adviceHtml(b) + syncBanner(b) + filterBar(b) + `<div id="flist">${budgetList(b)}</div>`;
   return h;
@@ -4051,12 +4052,23 @@ $('#modal').addEventListener('mousedown', e => { if (e.target.id === 'modal') cl
 document.addEventListener('click', e => { document.querySelectorAll('details.menu[open]').forEach(d => { if (!d.contains(e.target) || e.target.closest('.menu-pop [data-act]')) d.removeAttribute('open'); }); });
 let toastT; function toast(t){ const el = $('#toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), 2600); }
 
+/* ---------- tema: automatisk / lys / mørk (v74) ---------- */
+function curTheme(){ const t = store.get('fb.theme'); return t === 'light' || t === 'dark' ? t : 'auto'; }
+function setTheme(v){
+  v = v === 'light' || v === 'dark' ? v : 'auto';
+  store.set('fb.theme', v);
+  if (v === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = v;
+  toast(v === 'auto' ? 'Følger telefonens indstilling' : v === 'light' ? 'Lys visning' : 'Mørk visning');
+}
+function themeSeg(){ const c = curTheme(); return `<div class="theme-seg" role="group" aria-label="Udseende">${[['auto','Automatisk'],['light','Lys'],['dark','Mørk']].map(([v,n]) => `<button class="btn small" data-act="theme" data-v="${v}" aria-pressed="${c === v}">${n}</button>`).join('')}</div>`; }
 /* ---------- actions ---------- */
 const ACTS = {
   seg(t){ segShow(t.dataset.k + ':' + t.dataset.v); },
   moreTabs(){ const tc = tabCounts();
     openModal(`<h2>Mere</h2><div class="morelist">${TABS.filter(t => !TAB_MAIN.includes(t[0])).map(([id, n]) => `<button class="mrow" data-tab="${id}" ${S.tab === id ? 'aria-current="page"' : ''}><span class="tico"><svg viewBox="0 0 24 24">${ICONS[id]}</svg></span><span style="flex:1">${n}</span>${tc[id] ? `<b class="badge warn">${tc[id]} at gøre</b>` : ''}</button>`).join('')}</div>
-      <div class="acts"><button class="btn" data-act="close">Luk</button></div>`, sh => { MODAL_ACTS = {}; }); },
+      ${themeSeg()}<div class="acts"><button class="btn" data-act="close">Luk</button></div>`, sh => { MODAL_ACTS = {}; }); },
+  theme(t){ setTheme(t.dataset.v); const sh = document.getElementById('sheet'); if (sh) sh.querySelectorAll('.theme-seg .btn').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.v === curTheme()))); },
+  themeModal(){ openModal(`<h2>Udseende</h2><p class="sub" style="margin:0">Vælg lys eller mørk visning. "Automatisk" følger telefonens indstilling.</p>${themeSeg()}<div class="acts"><button class="btn" data-act="close">Luk</button></div>`, sh => { MODAL_ACTS = {}; }); },
   close: closeModal,
   newYear: newYearModal,
   toggleCat(t, e){ if (e.target.closest('[data-act="editCat"]')) return; const id = t.dataset.c; closedCats.has(id) ? closedCats.delete(id) : closedCats.add(id); store.set('budget.closed', JSON.stringify([...closedCats])); t.closest('.cat').classList.toggle('closed'); },

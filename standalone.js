@@ -283,7 +283,8 @@
   document.addEventListener('click', e => { if (e.target.closest('[data-act="syncSetup"]')){ e.preventDefault(); openSetup(); } });
 
   /* ---------- ny version ---------- */
-  const APP_VERSION = 'familiebudget-v74';
+  const APP_VERSION = 'familiebudget-v75';
+  window.FB_VERSION = APP_VERSION.replace('familiebudget-v', '');
   let verShown = false, verChecked = 0;
   async function checkVersion(){
     if (verShown || !navigator.onLine || Date.now() - verChecked < 5 * 60e3) return; verChecked = Date.now();

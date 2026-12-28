@@ -4066,7 +4066,7 @@ const ACTS = {
   seg(t){ segShow(t.dataset.k + ':' + t.dataset.v); },
   moreTabs(){ const tc = tabCounts();
     openModal(`<h2>Mere</h2><div class="morelist">${TABS.filter(t => !TAB_MAIN.includes(t[0])).map(([id, n]) => `<button class="mrow" data-tab="${id}" ${S.tab === id ? 'aria-current="page"' : ''}><span class="tico"><svg viewBox="0 0 24 24">${ICONS[id]}</svg></span><span style="flex:1">${n}</span>${tc[id] ? `<b class="badge warn">${tc[id]} at gøre</b>` : ''}</button>`).join('')}</div>
-      ${themeSeg()}<div class="acts"><button class="btn" data-act="close">Luk</button></div>`, sh => { MODAL_ACTS = {}; }); },
+      ${themeSeg()}${window.FB_VERSION ? `<p class="sub" style="margin:10px 0 0">Version ${esc(window.FB_VERSION)}</p>` : ''}<div class="acts"><button class="btn" data-act="close">Luk</button></div>`, sh => { MODAL_ACTS = {}; }); },
   theme(t){ setTheme(t.dataset.v); const sh = document.getElementById('sheet'); if (sh) sh.querySelectorAll('.theme-seg .btn').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.v === curTheme()))); },
   themeModal(){ openModal(`<h2>Udseende</h2><p class="sub" style="margin:0">Vælg lys eller mørk visning. "Automatisk" følger telefonens indstilling.</p>${themeSeg()}<div class="acts"><button class="btn" data-act="close">Luk</button></div>`, sh => { MODAL_ACTS = {}; }); },
   close: closeModal,

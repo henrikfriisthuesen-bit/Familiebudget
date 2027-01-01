@@ -1703,15 +1703,39 @@ function readStatement(text){
 const TX_STOP = new Set(['mobilepay', 'betalingsservice', 'overforsel', 'overfoersel', 'overf', 'fra', 'til', 'kort', 'dankort', 'visa', 'nota', 'den', 'og', 'aps', 'a/s', 'dk', 'bs', 'pbs', 'mastercard', 'nets', 'konto', 'kontonr', 'betaling', 'faktura', 'abonnement', 'abonn']);
 const txToks = s => norm(s).split(/[^a-z0-9]+/).filter(w => w.length >= 3 && !/^\d+$/.test(w) && !TX_STOP.has(w));
 const txKey = s => txToks(s).slice(0, 2).join(' ');
-function suggestLine(tx, b, m){
-  const L = allLines(b), rule = (S.rules.map || {})[txKey(tx.text)] || [], tt = txToks(tx.text), cand = new Map();
+const TX_SYN = {somm: 'ferie', sommer: 'ferie', sommerferie: 'ferie', vinterferie: 'ferie', eftersk: 'efterskole', hush: 'husholdning', budgetkonto: 'overfoert'};
+/* alle budgetposter med point for hvor godt de passer til en bevægelse (tekst, selskab, husket valg, beløb) */
+function rankLines(tx, b, m){
+  const L = allLines(b), rule = (S.rules.map || {})[txKey(tx.text)] || [], tt0 = txToks(tx.text), cand = new Map();
+  const tt = tt0.concat(tt0.map(x => TX_SYN[x]).filter(Boolean));
   rule.forEach(id => cand.set(id, 20));
-  for (const {l} of L){ const lt = txToks(l.name + ' ' + ((S.ins.lines || {})[l.id] || {}).provider); const hit = lt.filter(w => tt.some(x => x === w || (w.length >= 4 && (x.startsWith(w) || w.startsWith(x))))).length; if (hit) cand.set(l.id, (cand.get(l.id) || 0) + hit * 3); }
-  let best = null, bs = -1;
+  for (const {l} of L){ const lt = txToks(l.name + ' ' + ((S.ins.lines || {})[l.id] || {}).provider);
+    const hit = tt.filter(x => lt.some(w => x === w || (w.length >= 4 && x.length >= 4 && (x.startsWith(w) || w.startsWith(x) || (x.length >= 5 && w.includes(x)))))).length; if (hit) cand.set(l.id, (cand.get(l.id) || 0) + hit * 3); }
+  const out = [];
   for (const [id, sc] of cand){ const hit = findLineIn(b, id); if (!hit) continue; if ((tx.amt > 0) !== (hit.c.type === 'income')) continue;
-    const plan = planOf(hit.l, m), diff = Math.abs(Math.abs(tx.amt) - plan), sc2 = sc + (plan ? Math.max(0, 6 - 6 * diff / Math.max(plan, 1)) : 0); if (sc2 > bs){ bs = sc2; best = id; } }
-  if (!best){ const ms = L.filter(({l, c}) => (tx.amt > 0) === (c.type === 'income') && planOf(l, m) > 0 && Math.abs(planOf(l, m) - Math.abs(tx.amt)) < 0.5); if (ms.length === 1) best = ms[0].l.id; }
-  return best;
+    const plan = planOf(hit.l, m), diff = Math.abs(Math.abs(tx.amt) - plan); out.push({id, sc: sc + (plan ? Math.max(0, 6 - 6 * diff / Math.max(plan, 1)) : 0), rule: sc >= 20}); }
+  out.sort((a, b2) => b2.sc - a.sc);
+  if (!out.length){ const ms = L.filter(({l, c}) => (tx.amt > 0) === (c.type === 'income') && planOf(l, m) > 0 && Math.abs(planOf(l, m) - Math.abs(tx.amt)) < 0.5); if (ms.length === 1) out.push({id: ms[0].l.id, sc: 1}); }
+  return out;
+}
+function suggestLine(tx, b, m){ const r = rankLines(tx, b, m); return r.length ? r[0].id : null; }
+/* undgå at flere bevægelser automatisk hober sig op på samme post, når de ikke kan være der inden for budgettet */
+function spreadSuggestions(rows, b, m){
+  for (let pass = 0; pass < 4; pass++){
+    const groups = {}; rows.forEach(t => { if (t.sel && t.sel[0] !== '_') (groups[t.sel] = groups[t.sel] || []).push(t); });
+    let moved = false;
+    for (const [id, g] of Object.entries(groups)){
+      if (g.length < 2) continue; const hit = findLineIn(b, id); if (!hit) continue;
+      const plan = planOf(hit.l, m), sum = g.reduce((x, t) => x + Math.abs(t.amt), 0); if (plan && sum <= plan * 1.1 + 1) continue;
+      const scOf = t => ((t.rank || []).find(r => r.id === id) || {sc: 0}).sc;
+      g.sort((a, c) => scOf(c) - scOf(a)); let room = plan ? plan * 1.1 + 1 : 0;
+      g.forEach((t, i) => { const fits = i === 0 || Math.abs(t.amt) <= room; if (fits && (i === 0 || plan)){ room -= Math.abs(t.amt); return; }
+        if (!t.auto || (t.rank || []).some(r => r.id === id && r.rule)) return;
+        const alt = (t.rank || []).find(r => r.id !== id && r.sc >= 3 && !groups[r.id]);
+        t.sel = alt ? alt.id : ''; if (alt) groups[alt.id] = [t]; moved = true; });
+    }
+    if (!moved) break;
+  }
 }
 async function importStatement(file){
   let tx; try { tx = readStatement(decodeText(await file.arrayBuffer())); } catch (e){ toast('Kunne ikke læse kontoudtoget: ' + e.message); return; }
@@ -1836,7 +1860,8 @@ function shotReview(rows){
 function statementModal(tx, m, ms){
   const b = B(); const asc = tx.length > 1 && (tx[0].d.y * 400 + tx[0].d.m * 32 + tx[0].d.d) <= (tx[tx.length - 1].d.y * 400 + tx[tx.length - 1].d.m * 32 + tx[tx.length - 1].d.d);
   let rows = tx.filter(t => t.d.y === +b.year && t.d.m === m);
-  rows.forEach(t => { if (t.sel === undefined) t.sel = suggestLine(t, b, m) || ''; });
+  let fresh = false; rows.forEach(t => { if (t.sel === undefined){ t.rank = rankLines(t, b, m); t.sel = t.rank.length ? t.rank[0].id : ''; t.auto = true; fresh = true; } });
+  if (fresh) spreadSuggestions(rows, b, m);
   const opts = sel => `<option value="" ${!sel ? 'selected' : ''}>— Vælg post —</option><option value="__ign" ${sel === '__ign' ? 'selected' : ''}>Ignorér (fx overførsel mellem egne konti)</option><option value="__new" ${sel === '__new' ? 'selected' : ''}>+ Opret ny post</option>${b.categories.map(c => `<optgroup label="${esc(c.name)}">${c.lines.map(l => `<option value="${l.id}" ${sel === l.id ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</optgroup>`).join('')}`;
   const saldoRow = (() => { const s = rows.filter(t => isFinite(t.saldo)); if (!s.length) return null; const sorted = s.slice().sort((a, b2) => (a.d.d - b2.d.d) || (asc ? a.k - b2.k : b2.k - a.k)); return sorted[sorted.length - 1].saldo; })();
   openModal(`<h2>Kontoudtog – ${MONL[m]} ${esc(S.year)}</h2>
@@ -1851,7 +1876,11 @@ function statementModal(tx, m, ms){
     <label class="chk"><input type="checkbox" id="stMark"><span>Markér ${MONL[m]} som afstemt bagefter</span></label>
     <div class="acts"><span class="sp"></span><button class="btn" data-act="close">Annuller</button><button class="btn primary" data-act="stGo">Opdatér afstemningen</button></div>`, sheet => {
     const sums = () => { const per = {}; let un = 0, unN = 0; rows.forEach(t => { if (!t.sel){ un += t.amt; unN++; return; } if (t.sel === '__ign') return; const key = t.sel === '__new' ? '__new:' + t.text : t.sel; per[key] = (per[key] || 0) + t.amt; }); return {per, un, unN}; };
-    const draw = () => { const {per, un, unN} = sums(); const n = Object.keys(per).length; $('#stSum').innerHTML = `${n} post${n !== 1 ? 'er' : ''} opdateres. ${unN ? `<span class="st-crit">${unN} bevægelse${unN > 1 ? 'r' : ''} mangler en post (${fmt(un)} kr)</span>` : '<span class="st-good">✓ Alle bevægelser er fordelt</span>'}`; };
+    const draw = () => { const {per, un, unN} = sums(); const n = Object.keys(per).length; $('#stSum').innerHTML = `${n} post${n !== 1 ? 'er' : ''} opdateres. ${unN ? `<span class="st-crit">${unN} bevægelse${unN > 1 ? 'r' : ''} mangler en post (${fmt(un)} kr)</span>` : '<span class="st-good">✓ Alle bevægelser er fordelt</span>'}`;
+      const grp = {}; rows.forEach(t => { if (t.sel && t.sel[0] !== '_') (grp[t.sel] = grp[t.sel] || []).push(t); });
+      const multi = Object.entries(grp).filter(([, g]) => g.length > 1).map(([id, g]) => { const h = findLineIn(b, id); if (!h) return ''; const sum = g.reduce((x, t) => x + Math.abs(t.amt), 0), plan = planOf(h.l, m), over = plan && sum > plan * 1.1 + 1;
+        return `<li class="${over ? 'st-warn' : ''}"><b>${esc(h.l.name)}</b> får ${g.length} bevægelser lagt sammen: ${g.map(t => esc(t.text)).join(' + ')} = ${fmt(sum)} kr${plan ? ` (budget ${fmt(plan)} kr)` : ''}${over ? ' – tjek at det er rigtigt' : ''}</li>`; }).join('');
+      if (multi) $('#stSum').innerHTML += `<ul style="margin:6px 0 0;padding-left:18px;font-size:12.5px">${multi}</ul>`; };
     sheet.addEventListener('change', e => { const t = e.target;
       if (t.dataset.tx != null){ const r = rows[+t.dataset.tx]; r.sel = t.value; const tr = t.closest('tr'); tr.className = !r.sel ? 'unset' : r.sel === '__ign' ? 'ign' : '';
         if (r.sel && r.sel[0] !== '_'){ const k = txKey(r.text); rows.forEach((o, j) => { if (j !== +t.dataset.tx && !o.sel && txKey(o.text) === k && k){ o.sel = r.sel; const s2 = sheet.querySelector(`[data-tx="${j}"]`); if (s2){ s2.value = r.sel; s2.closest('tr').className = ''; } } }); }

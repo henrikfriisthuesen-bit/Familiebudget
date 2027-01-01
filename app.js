@@ -89,21 +89,22 @@ function nextOpenMonth(b){
 }
 const DEFICIT_LIMIT = 1000;
 function deficitAdvice(b, fromOverride){
-  const c = calc(b); if (c.res >= -DEFICIT_LIMIT) return null;
+  // målet er, at saldoen ultimo december ikke er i minus (minus i enkelte måneder dækkes af kassekreditten)
+  const c = calc(b); if (c.endBal >= 0) return null;
   const tl = incTransfers(b), persons = Math.max(1, tl.length);
   const from = fromOverride ?? nextOpenMonth(b), months = Math.max(0, 12 - from);
-  const per = months ? Math.ceil(-c.res / months / persons / 50) * 50 : 0;
-  return {def: -c.res, persons, from, months, per, total: per * persons, tl};
+  const per = months ? Math.ceil(-c.endBal / months / persons / 50) * 50 : 0;
+  return {def: -c.endBal, persons, from, months, per, total: per * persons, tl};
 }
 function adviceHtml(b){
   const a = deficitAdvice(b); if (!a) return '';
   const who = a.tl.length ? a.tl.map(l => esc(l.name.replace(/^overf(ø|oe)rt fra\s*/i, ''))).join(' og ') : '';
-  return `<div class="banner warn"><b>⚠ Året går ${kr(a.def)} i minus.</b> ${a.months ? `Forhøj den månedlige overførsel med <b>${kr(a.per)} pr. person</b>${who ? ' (' + who + ')' : ''} fra ${MONL[a.from]} – ${kr(a.total)} i alt pr. måned – så går året i plus.` : 'Året er afsluttet – tag højde for underskuddet i næste års budget.'}
+  return `<div class="banner warn"><b>⚠ Saldoen ultimo december bliver ${kr(-a.def)}.</b> ${a.months ? `Forhøj den månedlige overførsel med <b>${kr(a.per)} pr. person</b>${who ? ' (' + who + ')' : ''} fra ${MONL[a.from]} – ${kr(a.total)} i alt pr. måned – så slutter året i plus.` : 'Året er afsluttet – tag højde for underskuddet i næste års budget.'}
     ${a.months && a.tl.length ? `<div><button class="btn small primary" data-act="applyRaise">Læg forhøjelsen ind i budgettet</button></div>` : ''}</div>`;
 }
 function raiseModal(){
   const b = B(), a = deficitAdvice(b); if (!a) return;
-  openModal(`<h2>Forhøj månedlig overførsel</h2><p class="muted" style="margin:0 0 12px">Årets resultat er ${kr(-a.def)}. Beløbet lægges oven i overførslerne fra den valgte måned.</p>
+  openModal(`<h2>Forhøj månedlig overførsel</h2><p class="muted" style="margin:0 0 12px">Saldoen ultimo december bliver ${kr(-a.def)}. Beløbet lægges oven i overførslerne fra den valgte måned.</p>
     <div class="row2"><label class="field">Forhøjelse pr. person pr. måned (kr)<input class="inp num" id="rsPer" inputmode="decimal" value="${fmt(a.per)}"></label>
     <label class="field">Fra måned<select class="inp" id="rsFrom">${MONL.map((m, i) => `<option value="${i}" ${i === a.from ? 'selected' : ''} ${isRec(b, i) ? 'disabled' : ''}>${m}${isRec(b, i) ? ' (afstemt)' : ''}</option>`).join('')}</select></label></div>
     <div style="margin-top:10px">${a.tl.map(l => `<label class="chk"><input type="checkbox" data-rsl="${l.id}" checked><span>${esc(l.name)}</span></label>`).join('')}</div>
@@ -364,15 +365,15 @@ function statusCard(b, c){
   const negN = c.end.filter(v => v < 0).length, low = c.min < floorAmt() || (!cr && c.min < 0);
   const ms = (l, v, d, cls) => `<div class="ms"><div class="l">${l}</div><div class="v num ${cls || ''}">${v}</div><div class="d">${d}</div></div>`;
   return `<div class="card status" id="statusCard"><div class="st-top"><div class="st-res">
-      <div class="l">${y < cy ? 'Året endte på' : 'Året ender på'}</div>
-      <div class="big num ${c.res < -DEFICIT_LIMIT ? 'st-crit' : c.res >= 0 ? 'st-good' : 'st-warn'}">${c.res >= 0 ? '+' : ''}${kr(c.res)}</div>
-      <div class="d">${pc.toString().replace('.', ',')} % af udgifterne · indtægter ${kr(c.incT)} · udgifter ${kr(c.expT)}</div></div>
+      <div class="l">${y < cy ? 'Året endte på' : 'Året ender på'} <span style="font-weight:400">(saldo ultimo december)</span></div>
+      <div class="big num ${c.endBal < 0 ? 'st-crit' : c.endBal < DEFICIT_LIMIT ? 'st-warn' : 'st-good'}">${c.endBal >= 0 ? '+' : ''}${kr(c.endBal)}</div>
+      <div class="d">Startsaldo ${kr(c.start[0])} · årets resultat ${c.res >= 0 ? '+' : ''}${kr(c.res)} (${pc.toString().replace('.', ',')} % af udgifterne) · indtægter ${kr(c.incT)} · udgifter ${kr(c.expT)}</div></div>
       ${rc ? `<a class="badge ${rc === 12 ? 'good' : 'acc'} stb" href="#afstem" data-tip="Afvigelse ift. budget ${devRes >= 0 ? '+' : ''}${kr(devRes)}">Afstemt ${rc}/12</a>` : `<a class="badge stb" href="#afstem">Ikke afstemt</a>`}</div>
     <div class="st-body"><div class="st-chart"><div class="sbars" role="img" aria-label="Saldo ultimo hver måned: laveste ${kr(c.min)} i ${MONL[c.minM]}${negN ? ', ' + negN + ' måned' + (negN > 1 ? 'er' : '') + ' i minus' : ''}">${bars}</div><div class="cap">Saldo på budgetkontoen ved hver måneds udgang</div></div>
     <div class="st-ms">
       ${ms('Laveste saldo', kr(c.min), MONL[c.minM], low ? 'st-crit' : c.min < 0 ? 'st-warn' : '')}
       ${cr ? ms('Fri på kassekreditten', kr(cr + Math.min(0, c.min)), 'når saldoen er lavest · af ' + kr(cr)) : ms('Måneder i minus', String(negN), negN ? 'se Buffer' : 'ingen', negN ? 'st-crit' : '')}
-      ${ms('Ultimo december', kr(c.endBal), 'overføres til ' + (y + 1))}
+      ${ms('Årets resultat', (c.res >= 0 ? '+' : '') + kr(c.res), 'indtægter minus udgifter', c.res < 0 ? 'st-warn' : '')}
       ${ms('Overførsel pr. md', kr(needM), 'behov · I overfører ' + kr(avgInc))}
     </div></div></div>`;
 }
@@ -497,7 +498,7 @@ function bufferPlan(b, c){
 function bufferCard(b, c){
   const pl = bufferPlan(b, c), exp = c.expT, pct = exp ? c.res / exp * 100 : 0, lo = Math.round(exp * 0.01 / 1000) * 1000, hi = Math.round(exp * 0.02 / 1000) * 1000;
   const cr = creditAmt(), fl = floorAmt(), short = fl - c.min, rc = recCount(b), negN = c.end.filter(v => v < 0).length, cost = cr ? creditCost(c) : null;
-  const resTxt = c.res < 0 ? `<span class="st-crit">${kr(c.res)}</span> – året skal gå i plus` : pct < 1 ? `+${kr(c.res)} (${pct.toFixed(1).replace('.', ',')} % af udgifterne) – lidt lavt` : pct <= 3 ? `<span class="st-good">+${kr(c.res)} (${pct.toFixed(1).replace('.', ',')} %) ✓</span>` : `+${kr(c.res)} (${pct.toFixed(1).replace('.', ',')} %) – højere end nødvendigt`;
+  const resTxt = c.endBal < 0 ? `<span class="st-crit">${kr(c.res)}</span> – saldoen ultimo december bliver ${kr(c.endBal)}, så året skal forbedres` : c.res < 0 ? `${kr(c.res)} – startsaldoen på ${kr(c.start[0])} bruges, men året slutter med <span class="st-good">+${kr(c.endBal)}</span> ✓` : pct < 1 ? `+${kr(c.res)} (${pct.toFixed(1).replace('.', ',')} % af udgifterne) – lidt lavt` : pct <= 3 ? `<span class="st-good">+${kr(c.res)} (${pct.toFixed(1).replace('.', ',')} %) ✓</span>` : `+${kr(c.res)} (${pct.toFixed(1).replace('.', ',')} %) – højere end nødvendigt`;
   return `<div class="card"><h2 style="display:flex;gap:8px;align-items:center"><span style="flex:1">${cr ? 'Buffer og kassekredit' : 'Buffer på budgetkontoen'}</span><button class="btn small ghost" data-act="bufferEdit">${cr ? 'Ret' : 'Ret buffer'}</button></h2>
     <div class="tiles t3">${tile('Laveste saldo', `<span class="${c.min < fl ? 'st-crit' : c.min < 0 ? '' : 'st-good'}">${kr(c.min)}</span>`, 'i ' + MONL[c.minM] + (cr ? ' · ' + freeTxt(c.min) : ' · mål mindst ' + kr(pl.buf)))}${tile('Årets resultat', `<span class="${c.res < 0 ? 'st-crit' : ''}">${c.res >= 0 ? '+' : ''}${kr(c.res)}</span>`, 'anbefalet 1–2 %: ' + kr(lo) + '–' + kr(hi))}${tile('Saldo ultimo december', kr(c.endBal), pl.move > 0 ? 'heraf kan ca. ' + kr(pl.move) + ' flyttes' : 'skal blive stående')}</div>
     <p style="margin:0 0 6px;font-size:14px"><b>Resultat:</b> ${resTxt}.</p>
@@ -871,13 +872,13 @@ function riseCard(b){
   const list = riseList(b); if (!list.length) return '';
   const py = +b.year - 1, up = list.filter(x => !x.inc), dn = list.filter(x => x.inc), sal = up.filter(x => viaSalary(x.l) || (x.pl && viaSalary(x.pl)));
   const totUp = sum(up.map(x => x.dy)), totDn = sum(dn.map(x => -x.dy)), c = calc(b);
-  const tr = allLines(b, (l, cc) => cc.type === 'income' && /overf(ø|oe)rt fra/i.test(l.name)), need = c.res < 0 ? Math.ceil(-c.res / 12 / 10) * 10 : 0;
+  const tr = allLines(b, (l, cc) => cc.type === 'income' && /overf(ø|oe)rt fra/i.test(l.name)), need = c.endBal < 0 ? Math.ceil(-c.endBal / 12 / 10) * 10 : 0;
   const what = x => x.isNew ? `Ny post: ${fmt(x.ns.amt)} kr ${schedLabel(x.ns)}` : x.var || x.inc ? `${fmt(x.ot)} → <b>${fmt(x.nt)} kr</b> i alt (${py} → ${b.year})` : x.nm === x.om ? `${fmt(x.nm)} kr pr. betaling, men ${x.ns.n} betalinger mod ${x.os.n} i ${py} · ${schedLabel(x.ns)}` : `${fmt(x.om)} → <b>${fmt(x.nm)} kr</b> pr. betaling · ${schedLabel(x.ns)}`;
   const row = x => `<div class="idea" style="padding:8px 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:170px"><b>${esc(x.l.name)}</b> <span class="muted" style="font-size:12.5px">· ${esc(x.c.name)}</span>${sal.includes(x) ? ' <span class="flag up">↔ lønkonto</span>' : ''}<div style="font-size:13.5px">${what(x)}</div></span><span style="display:flex;gap:6px;align-items:center;margin-left:auto"><span class="num ${x.inc ? 'st-crit' : ''}" style="font-weight:600;white-space:nowrap">${x.inc ? '−' : '+'}${fmt(Math.abs(x.dy))} kr/år</span><button class="btn small ghost" data-act="editLine" data-c="${x.c.id}" data-l="${x.l.id}">Ret</button></span></div>`;
   return `<div class="card"><h2>Forhøjet i ${esc(b.year)} <span class="hint">i forhold til ${py}</span></h2>
     <p style="margin:0 0 6px">${up.length} post${up.length === 1 ? '' : 'er'} stiger med i alt <b>${kr(totUp)}/år</b> (ca. ${kr(totUp / 12)}/md)${dn.length ? `, og ${dn.length} indtægt${dn.length === 1 ? '' : 'er'} falder med ${kr(totDn)}/år` : ''}.</p>
     ${sal.length ? `<div class="banner warn">↔ <b>Ret den faste overførsel til lønkontoen</b> for ${sal.map(x => `${esc(x.l.name)} (${x.isNew || x.var || x.nm === x.om ? fmt(x.nt) + ' kr i alt' : fmt(x.om) + ' → ' + fmt(x.nm) + ' kr ' + schedLabel(x.ns)})`).join(', ')} – ${sal.length > 1 ? 'de' : 'den'} trækkes fra lønkontoen og betales tilbage fra budgetkontoen.</div>` : ''}
-    <p class="muted" style="font-size:13px;margin:6px 0">${c.res < 0 ? `Med de nuværende overførsler giver ${esc(b.year)} et underskud på <b>${kr(-c.res)}</b>. Skal det dækkes, skal de faste overførsler fra lønkonto til budgetkonto hæves med ca. <b>${kr(need)}/md</b> i alt${tr.length > 1 ? ` – ca. ${kr(Math.ceil(need / tr.length / 10) * 10)}/md pr. overførsel (${tr.map(t => esc(t.l.name.replace(/^overf(ø|oe)rt fra\s*/i, ''))).join(' og ')})` : ''}.` : `Med de nuværende overførsler giver ${esc(b.year)} et overskud på ${kr(c.res)}, så de faste overførsler fra lønkonto til budgetkonto kan blive som de er.`}</p>
+    <p class="muted" style="font-size:13px;margin:6px 0">${c.endBal < 0 ? `Med de nuværende overførsler ender saldoen ultimo december ${esc(b.year)} på <b>${kr(c.endBal)}</b>. Skal det dækkes, skal de faste overførsler fra lønkonto til budgetkonto hæves med ca. <b>${kr(need)}/md</b> i alt${tr.length > 1 ? ` – ca. ${kr(Math.ceil(need / tr.length / 10) * 10)}/md pr. overførsel (${tr.map(t => esc(t.l.name.replace(/^overf(ø|oe)rt fra\s*/i, ''))).join(' og ')})` : ''}.` : `Med de nuværende overførsler ender saldoen ultimo december ${esc(b.year)} på +${kr(c.endBal)}, så de faste overførsler fra lønkonto til budgetkonto kan blive som de er.`}</p>
     <details class="fold" ${b.draft ? 'open' : ''}><summary>Vis de ${list.length} poster</summary>${list.map(row).join('')}</details></div>`;
 }
 
@@ -4109,7 +4110,7 @@ function vIdeas(){
   const ask = find(/aktie/i), uni = find(/dsr|fagforening/i), akasse = L.filter(x => /a-kasse/i.test(x.l.name));
   const ideas = [
     ['🗓', 'Fast årsrytme', `Gennemgå budgettet i november (som nu), opret næste år med “+ Nyt år”, og indhent forsikringstilbud 2 måneder før hovedforfald. Afstem budgetkontoen hver måned – så fanger I afvigelser tidligt.`],
-    ['➕', 'Året skal gå i plus', `${creditAmt() ? `Minus i enkelte måneder dækkes af kassekreditten på ${kr(creditAmt())}` : 'Overtræk i enkelte måneder er OK'}, men året skal samlet gå i plus. Går budgettet mere end ${fmt(DEFICIT_LIMIT)} kr i minus, viser appen hvor meget I hver skal hæve den månedlige overførsel – og kan lægge det ind med ét klik. Årets resultat lige nu: ${(c.res >= 0 ? '+' : '') + kr(c.res)}.`],
+    ['➕', 'Året skal gå i plus', `${creditAmt() ? `Minus i enkelte måneder dækkes af kassekreditten på ${kr(creditAmt())}` : 'Overtræk i enkelte måneder er OK'}, men saldoen ultimo december skal være i plus – gerne med en lille buffer. Går den i minus, viser appen hvor meget I hver skal hæve den månedlige overførsel – og kan lægge det ind med ét klik. Saldo ultimo december lige nu: ${(c.endBal >= 0 ? '+' : '') + kr(c.endBal)}.`],
     ['✅', 'Afstem hver måned', `Brug fanen Afstem: ret posterne til bankens tal, tjek saldoen mod banken og markér måneden som afstemt. Afviger saldoen med højst 2 kr, bogføres det som regulering (afrunding). Ellers viser appen, hvor fejlen kan ligge – fx renter, en post der er trukket to gange eller i en anden måned. Appen husker budgettallet, så I kan se hvor I bruger mere end planlagt.`],
     ['📈', 'Opsparingsrate', `I sparer ${kr(svT)} op om året – ${Math.round(svT / Math.max(1, c.incT) * 100)} % af indtægterne på budgetkontoen. Sæt et mål for hver opsparing (ferie, efterskole, buffer) og læg overskud ved årets udgang ind på den, der giver mest.`],
     ['🧒', 'Børneopsparing', `${kids ? `Med ${kids} børn: ` : ''}På en børneopsparing kan der indsættes op til 6.000 kr. pr. barn om året (maks. 72.000 kr. i alt), og afkastet er skattefrit. Et frivilligt tilvalg: pengene er barnets og bundet i mindst 7 år, så de kan ikke bruges til efterskolen – tjek reglerne i banken.`],

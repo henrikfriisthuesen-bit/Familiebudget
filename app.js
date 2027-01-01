@@ -263,6 +263,8 @@ function renderShell(){
   $('#hh').textContent = B()?.title || '';
 }
 /* hash = "#fane" eller "#fane/element-id" (hop til et kort, fx fra huskelisten) */
+document.addEventListener('toggle', e => { const d = e.target; if (!d.open || !d.matches || !d.matches('details.menu')) return; const p = d.querySelector('.menu-pop, .menu-b'); if (!p) return;
+  p.style.left = ''; p.style.right = ''; const r = p.getBoundingClientRect(); if (r.left < 8){ p.style.right = 'auto'; p.style.left = '0'; } else if (r.right > document.documentElement.clientWidth - 8){ p.style.left = 'auto'; p.style.right = '0'; } }, true);
 function routeFromHash(){ const [h, a] = location.hash.slice(1).split('/'); if (TABS.some(t => t[0] === h)) S.tab = h; const id = a ? decodeURIComponent(a) : ''; const ct = id && (CARD_TAB[id] || CARD_TAB[id.split('-')[0]]); if (ct) S.tab = ct; return id; }
 /* gør et element synligt: åbn foldede afsnit, sammenfoldede kort og det rigtige faneblad */
 function revealEl(el){
@@ -680,11 +682,12 @@ function vBudget(){
     <label class="field">Husstand<input class="inp" data-bf="title" value="${esc(b.title || '')}"></label>
     ${b.startAuto && prevBudget() ? `<div class="field">Startsaldo 1. januar (kr)<div class="inp num" style="display:flex;justify-content:space-between;align-items:center;background:var(--surface-2);padding:4px 4px 4px 10px"><span data-tot="start">${fmt(startOf(b))}</span><button class="btn ghost small" data-act="startManual">Ret selv</button></div><span class="muted" style="font-size:11.5px">Følger automatisk saldo ultimo december ${+S.year - 1}</span></div>`
       : `<label class="field">Startsaldo 1. januar (kr)<input class="inp num" inputmode="decimal" data-bf="startBalance" value="${fmt(b.startBalance)}">${prevBudget() ? `<button class="btn ghost small" data-act="startAuto" style="align-self:flex-start;padding:2px 0">↻ Følg saldo fra ${+S.year - 1}</button>` : ''}</label>`}
-    <label class="field">Afstemt den<input class="inp" data-bf="reconciled" value="${esc(b.reconciled || '')}" placeholder="fx 13. november ${esc(S.year)}"></label>
+    ${(() => { const rr = (b.rec || []).map((x, i) => x ? i : -1).filter(i => i >= 0), last = rr.length ? rr[rr.length - 1] : -1;
+      return `<div class="field">Afstemt<div class="inp" style="background:var(--surface-2);display:flex;align-items:center">${last < 0 ? '<span class="muted">Ingen måneder afstemt endnu</span>' : `Til og med ${MONL[last]}${b.reconciled ? ` <span class="muted" style="margin-left:6px">(${esc(b.reconciled)})</span>` : ''}`}</div></div>`; })()}
   </div>
   <div class="toolbar" style="margin:12px 0 0">
     <span class="badge acc">Resultat <b class="num" data-tot="res">${(c.res >= 0 ? '+' : '') + kr(c.res)}</b></span>
-    <span class="badge">Saldo ultimo dec. <b class="num" data-tot="endBal">${kr(c.endBal)}</b></span>
+    <span class="badge">${(b.rec || []).every(Boolean) ? 'Saldo ultimo dec.' : 'Forventet saldo ultimo dec.'} <b class="num" data-tot="endBal">${kr(c.endBal)}</b></span>
     <span style="flex:1"></span>
     ${mobile ? `<span class="seg" role="group" aria-label="Visning"><button class="btn small ${store.get('budget.view') !== 'grid' ? 'primary' : ''}" data-act="bview" data-v="list">☰ Liste</button><button class="btn small ${store.get('budget.view') === 'grid' ? 'primary' : ''}" data-act="bview" data-v="grid">▦ Skema</button></span>` : ''}
     <button class="btn small" data-act="newPost">+ Ny post</button>

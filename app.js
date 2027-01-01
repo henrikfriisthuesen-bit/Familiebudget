@@ -284,6 +284,7 @@ window.addEventListener('hashchange', () => { const a = routeFromHash(); render(
 
 function render(){
   try { if (S.dbState === 'ok' || window.STANDALONE) setTimeout(migrateKnown, 50); } catch (e){}
+  if (!TABS.some(t => t[0] === S.tab)) S.tab = 'oversigt';
   renderShell();
   const v = $('#view');
   hideTip();
@@ -888,7 +889,7 @@ function applyPrice(f){
 function applyAmt(f, Y, from, tryYear){
   return tryYear(Y, (bb, hit) => { const sc = detectSchedule(hit.l.amounts); let n = 0;
     for (let m = from - 1; m < 12; m++){ if (isRec(bb, m)) continue; if (sc.f === 1 || +hit.l.amounts[m]){ const old = +hit.l.amounts[m] || 0, nv = f.kind === 'pct' ? Math.round((old || sc.amt) * (1 + f.val / 100)) : +f.val; if (old !== nv){ hit.l.amounts[m] = nv; n++; } } }
-    saveYear(String(Y)); return n ? `${hit.l.name}: ${f.kind === 'pct' ? '+' + f.val + ' %' : fmt(f.val) + ' kr'} fra ${MONL[from - 1]} ${Y} (${n} mdr.)` : null; });
+    saveYear(String(Y)); return n ? `${hit.l.name}: ${f.kind === 'pct' ? '+' + f.val + ' %' : fmt(f.val) + ' kr'} fra ${MONL[from - 1]} ${Y} (${n} mdr.)` : `${hit.l.name}: passede allerede`; });
 }
 const openFinds = () => Object.entries((S.finds || {}).items || {}).filter(([, f]) => !f.status || f.status === 'ny');
 function findsModal(){

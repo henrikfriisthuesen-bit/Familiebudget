@@ -106,7 +106,14 @@
   /* ---------- synk via GitHub ---------- */
   const b64enc = s => { const bytes = new TextEncoder().encode(s); let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(bin); };
   const b64dec = s => { const bin = atob(s.replace(/\s/g, '')); const bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i); return new TextDecoder().decode(bytes); };
-  function mergeDocs(a, b){ const out = {}; new Set([...Object.keys(a), ...Object.keys(b)]).forEach(k => { const x = a[k], y = b[k]; out[k] = !x ? y : !y ? x : ((x.t || 0) >= (y.t || 0) ? x : y); }); return out; }
+  /* Forslag (settings/pricefinds) flettes pr. forslag, så en godkendelse på telefonen aldrig overskrives af et nyt forslag skrevet samtidig (og omvendt) */
+  const open = f => !f || !f.status || f.status === 'ny';
+  function mergeFinds(x, y){
+    const [n, o] = (x.t || 0) >= (y.t || 0) ? [x, y] : [y, x], ni = (n.data && n.data.items) || {}, oi = (o.data && o.data.items) || {};
+    const items = {}; new Set([...Object.keys(ni), ...Object.keys(oi)]).forEach(k => { const p = ni[k], q = oi[k]; items[k] = !p ? q : !q ? p : (open(p) && !open(q) ? q : p); });
+    const data = Object.assign({}, o.data, n.data, {items}); return JSON.stringify(data) === JSON.stringify(n.data) ? n : {data, t: Math.max(x.t || 0, y.t || 0) + 1};
+  }
+  function mergeDocs(a, b){ const out = {}; new Set([...Object.keys(a), ...Object.keys(b)]).forEach(k => { const x = a[k], y = b[k]; out[k] = !x ? y : !y ? x : k === 'settings/pricefinds' ? mergeFinds(x, y) : ((x.t || 0) >= (y.t || 0) ? x : y); }); return out; }
 
   const Sync = {
     cfg: null, status: 'off', msg: '', last: null, busy: false, timer: null,
@@ -168,10 +175,13 @@
           const sha = await this.put(merged, remote.sha);
           if (sha){ st.sha = sha; st.pending = false; persist(); break; }
         }
+        if (st.pending && !this.empty){ this.fails = (this.fails || 0) + 1; throw new Error('Ændringerne kunne ikke gemmes i GitHub endnu (filen blev ændret samtidig). Prøver igen om lidt.'); }
+        this.fails = 0;
         this.status = this.empty ? 'empty' : 'ok'; this.everOk = true; this.msg = this.empty ? `Filen "${this.cfg.path}" findes ikke i ${this.cfg.repo} endnu.` : ''; this.last = new Date();
       } catch (e){ this.status = 'error'; this.msg = e.message || String(e); }
       this.busy = false; ui();
       if (st.pending && this.status === 'ok') this.schedule();
+      else if (st.pending && this.status === 'error') { clearTimeout(this.timer); this.timer = setTimeout(() => this.run(), Math.min(120000, 5000 * Math.pow(2, Math.min(5, (this.fails || 1) - 1)))); }
     },
     schedule(delay = 2500){ if (!this.cfg) return; clearTimeout(this.timer); this.timer = setTimeout(() => this.run(), delay); if (this.status !== 'syncing'){ this.status = 'pending'; ui(); } }
   };
@@ -283,7 +293,7 @@
   document.addEventListener('click', e => { if (e.target.closest('[data-act="syncSetup"]')){ e.preventDefault(); openSetup(); } });
 
   /* ---------- ny version ---------- */
-  const APP_VERSION = 'familiebudget-v85';
+  const APP_VERSION = 'familiebudget-v86';
   window.FB_VERSION = APP_VERSION.replace('familiebudget-v', '');
   let verShown = false, verChecked = 0;
   async function checkVersion(){

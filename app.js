@@ -685,6 +685,7 @@ function vBudget(){
     <span class="badge acc">Resultat <b class="num" data-tot="res">${(c.res >= 0 ? '+' : '') + kr(c.res)}</b></span>
     <span class="badge">Saldo ultimo dec. <b class="num" data-tot="endBal">${kr(c.endBal)}</b></span>
     <span style="flex:1"></span>
+    ${mobile ? `<span class="seg" role="group" aria-label="Visning"><button class="btn small ${store.get('budget.view') !== 'grid' ? 'primary' : ''}" data-act="bview" data-v="list">☰ Liste</button><button class="btn small ${store.get('budget.view') === 'grid' ? 'primary' : ''}" data-act="bview" data-v="grid">▦ Skema</button></span>` : ''}
     <button class="btn small" data-act="newPost">+ Ny post</button>
     <button class="btn small" data-act="known" title="Notér kendte prisstigninger til næste år">↗ Priser ${+S.year + 1}${(n => n ? ' (' + n + ')' : '')(allLines(b).filter(({l}) => knownChange(l, +S.year + 1)).length)}</button>
     <details class="menu"><summary class="btn small" aria-label="Flere funktioner">⋯ Mere</summary><div class="menu-pop">
@@ -700,7 +701,21 @@ function vBudget(){
   </div></div>` + draftBanner(b) + riseCard(b) + adviceHtml(b) + syncBanner(b) + filterBar(b) + `<div id="flist">${budgetList(b)}</div>`;
   return h;
 }
+/* samlet årsskema (mobil): alle poster × 12 måneder i én tabel, tryk på en post for at rette den */
+function yearSheet(b){
+  const c = calc(b), td = (v, cls = '') => `<td class="num ${cls} ${v < 0 ? 'neg' : ''}">${v ? fmt(v) : ''}</td>`;
+  let h = `<div class="card" style="padding:0;overflow:hidden"><div class="tscroll ysw"><table class="ys"><thead><tr><th>Post</th>${MON.map((m, i) => `<th class="${isRec(b, i) ? 'rch' : ''}">${m}${isRec(b, i) ? ' ✓' : ''}</th>`).join('')}<th>I alt</th></tr></thead><tbody>`;
+  for (const cat of b.categories){
+    const lines = cat.lines.filter(l => !hideZero.budget || keepVisible(l) || !isZeroLine(l)); if (!lines.length) continue;
+    h += `<tr class="ysc"><td><div class="yn">${esc(cat.name)}</div></td>${c.byCat[cat.id].map(v => td(v)).join('')}${td(sum(c.byCat[cat.id]))}</tr>`;
+    h += lines.map(l => `<tr><td><button class="lname yn" data-act="editLine" data-c="${cat.id}" data-l="${l.id}">${esc(l.name)}</button></td>${l.amounts.map(v => td(+v || 0)).join('')}${td(sum(l.amounts), 'b')}</tr>`).join('');
+  }
+  h += `<tr class="ysc"><td><div class="yn">Indtægter</div></td>${c.inc.map(v => td(v)).join('')}${td(c.incT)}</tr><tr class="ysc"><td><div class="yn">Udgifter</div></td>${c.exp.map(v => td(v)).join('')}${td(sum(c.exp))}</tr>
+    <tr class="ysc"><td><div class="yn">Resultat</div></td>${c.inc.map((v, m) => td(v - c.exp[m])).join('')}${td(c.res)}</tr><tr class="ysc"><td><div class="yn">Saldo ultimo</div></td>${c.end.map(v => td(v)).join('')}<td></td></tr>`;
+  return h + `</tbody></table></div></div>`;
+}
 function budgetList(b){
+  if (innerWidth < 900 && store.get('budget.view') === 'grid') return yearSheet(b);
   const c = calc(b), mobile = innerWidth < 900, act = filterActive(); let h = '', shown = 0;
   for (const cat of b.categories){
     const lines = cat.lines.filter(l => (!hideZero.budget || keepVisible(l) || !isZeroLine(l)) && matchLine(l, cat)); shown += lines.length;
@@ -4423,6 +4438,7 @@ const ACTS = {
   remShow(t){ const h = remHideMap(); delete h[t.dataset.k]; S.hh = Object.assign({}, S.hh, {remHide: h}); saveHH(); render(); toast('Vises igen'); },
   csv(){ $('#csvIn').click(); },
   shot(){ $('#shotIn').click(); },
+  bview(t){ store.set('budget.view', t.dataset.v); render(); },
   goalEdit(t){ goalModal(t.dataset.l); },
   async openDoc(t){ const d = ((S.docs.lines || {})[t.dataset.l] || [])[+t.dataset.i]; if (!d || !S.assets || !S.assets.resolve) return; try { const url = await S.assets.resolve(d.id); const a = document.createElement('a'); a.href = url; a.download = d.name; document.body.appendChild(a); a.click(); a.remove(); } catch (e){ toast('Kunne ikke hente dokumentet'); } },
   delDoc(t){ const lid = t.dataset.l, i = +t.dataset.i, d = ((S.docs.lines || {})[lid] || [])[i]; if (!d) return;

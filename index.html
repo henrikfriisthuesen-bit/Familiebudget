@@ -138,6 +138,7 @@ h3{font-size:15px;margin:0}
 .tile .v{font-size:21px;font-weight:650;letter-spacing:-.01em;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tile .d{font-size:12px;color:var(--ink-3);margin-top:2px}
 .st-good{color:var(--good-ink)} .st-crit{color:var(--crit-ink)}
+.srl{max-height:52vh;overflow:auto;display:grid;gap:8px;padding:2px}.srw{display:grid;grid-template-columns:70px 44px 1fr 40px;gap:6px;align-items:center;padding:8px;border:1px solid var(--line);border-radius:12px}.srw .srt{grid-column:1/-1}.srw.inc{border-color:color-mix(in srgb,var(--good-ink) 45%,transparent)}.srw.inc .srs{color:var(--good-ink)}.srw .inp{min-width:0;width:100%}
 .primo{padding:12px 16px}.primo-l{display:flex;flex-direction:column;gap:2px}.primo-l b{font-size:24px;font-weight:700;line-height:1.2}.primo-l small{font-size:12.5px}
 .rc-help{margin:10px 0 0;padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:var(--surface)}
 .rc-help.good{border-color:color-mix(in srgb,var(--good-ink) 35%,transparent)}
@@ -506,6 +507,7 @@ details.more{margin-top:4px}details.more>summary{font-size:13.5px;color:var(--ac
 <input type="file" id="fileIn" accept=".xlsx" class="sr">
 <input type="file" id="backupIn" accept=".json,application/json" class="sr">
 <input type="file" id="csvIn" accept=".csv,.txt,text/csv,text/plain" class="sr">
+<input type="file" id="shotIn" accept="image/*" multiple class="sr">
 
 <script src="app.js"></script>
 </body>

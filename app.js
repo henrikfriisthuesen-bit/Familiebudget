@@ -1421,6 +1421,7 @@ function vReconcile(){
   <div class="chips">${MON.map((mn, i) => `<button class="chip ${isRec(b, i) ? 'done' : ''} ${i === m ? 'on' : ''}" data-act="recMonth" data-m="${i}">${isRec(b, i) ? '✓ ' : ''}${mn}</button>`).join('')}</div>
   <div class="toolbar">${done ? `<span class="badge good">✓ ${Mn} er afstemt</span>` : `<span class="badge">${Mn} er ikke afstemt</span>`}<span style="flex:1"></span>
     <button class="btn small primary" data-act="newPost" data-m="${m}">+ Ny post i ${MONL[m]}</button>
+    <button class="btn small" data-act="shot">📷 Skærmbillede fra banken</button>
     <button class="btn small" data-act="csv">⇪ Importér kontoudtog</button>
     </div>` + primoCard(b, m) + filterBar(b, true) + `<div id="flist">${recList(b, m)}</div>`;
   h += `<div class="card" id="recSum">${recSummary(b, m)}</div>`;
@@ -1719,6 +1720,118 @@ async function importStatement(file){
   if (!ms.length){ toast(`Kontoudtoget indeholder ingen bevægelser fra ${b.year}`); return; }
   let m = ms.includes(curRecMonth(b)) ? curRecMonth(b) : ms[ms.length - 1];
   statementModal(tx, m, ms);
+}
+/* ---------- SKÆRMBILLEDER FRA NETBANKEN (tekstgenkendelse lokalt i browseren) ---------- */
+const OCR_MON = {jan: 0, feb: 1, mar: 2, apr: 3, maj: 4, jun: 5, jul: 6, aug: 7, sep: 8, okt: 9, nov: 10, dec: 11};
+const OCR_DATE = /(\d{1,2})\.?\s*(jan|feb|mar|apr|maj|jun|jul|aug|sep|okt|nov|dec)[a-zæøå]*\.?\s*(\d{4})?/i;
+const OCR_AMT = /^[^\d+\-−–—]*([-−–—+]*)\s*(\d{1,3}(?:[.\s]\d{3})+|\d+)[,.](\d{2})[^\d]*$/;
+const dec2 = v => (+v || 0).toLocaleString('da-DK', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+let ocrWorker = null;
+async function ocrLoad(status){
+  if (ocrWorker) return ocrWorker;
+  if (!window.Tesseract) await new Promise((ok, bad) => { const sc = document.createElement('script'); sc.src = 'ocr/tesseract.min.js'; sc.onload = ok; sc.onerror = () => bad(new Error('Kunne ikke hente tekstgenkendelsen')); document.head.appendChild(sc); });
+  const abs = f => new URL(f, location.href).href;
+  ocrWorker = await window.Tesseract.createWorker('dan', 1, {workerPath: abs('ocr/worker.min.js'), corePath: abs('ocr/'), langPath: abs('ocr'), workerBlobURL: false, gzip: true,
+    logger: l => status && l.status && status(l.status === 'recognizing text' ? `Læser tekst… ${Math.round((l.progress || 0) * 100)} %` : 'Henter tekstgenkendelse…')});
+  return ocrWorker;
+}
+function ocrImage(file){ return new Promise((ok, bad) => { const u = URL.createObjectURL(file), im = new Image(); im.onload = () => { URL.revokeObjectURL(u); ok(im); }; im.onerror = () => { URL.revokeObjectURL(u); bad(new Error('Billedet kunne ikke åbnes')); }; im.src = u; }); }
+/* læs linjer fra et skærmbillede: hovedlinje = tekst + beløb, underlinje = dato/kategori (+ saldo) */
+function parseShot(lines, W, greenAt){
+  const y0 = +S.year, out = []; let curDate = null, pend = null, hdrSaldo = null;
+  const dateOf = t => { const m = norm(t).replace(/ae/g, 'æ').match(OCR_DATE) || t.match(OCR_DATE); if (m) return {y: m[3] ? +m[3] : y0, m: OCR_MON[m[2].slice(0, 3).toLowerCase()], d: +m[1]}; const n = t.match(/\b(\d{1,2})[.\/-](\d{1,2})(?:[.\/-](\d{2,4}))?\b/); return n && +n[2] >= 1 && +n[2] <= 12 ? {y: n[3] ? +(n[3].length === 2 ? '20' + n[3] : n[3]) : y0, m: +n[2] - 1, d: +n[1]} : null; };
+  const amtOf = w => { const t = w.t.replace(/[oO](?=\d)|(?<=\d)[oO]/g, '0'); let m = t.match(OCR_AMT);
+    if (!m && /^[-−–+]?\d{3,}[^\d]*$/.test(t) && w.b.x0 > W * .55){ const d = t.replace(/[^\d]/g, ''); m = [t, t.match(/^[-−–+]/) ? t[0] : '', d.slice(0, -2), d.slice(-2)]; }
+    return m ? {v: +(m[2].replace(/[.\s]/g, '') + '.' + m[3]), sign: m[1] === '+' ? 1 : m[1] ? -1 : 0, b: w.b} : null; };
+  { // saml ord i rækker efter lodret placering (tesseracts egne linjer blander beløb og underlinje)
+    const all = []; lines.forEach(l => l.words.forEach(w => { const t = String(w.t || '').trim(); if (t) all.push({t, b: w.b, yc: (w.b.y0 + w.b.y1) / 2}); }));
+    const hs = all.map(w => w.b.y1 - w.b.y0).sort((a, b) => a - b), h = hs.length ? hs[Math.floor(hs.length / 2)] : 20, rows = [];
+    all.sort((a, b) => a.yc - b.yc).forEach(w => { const r = rows[rows.length - 1]; if (r && Math.abs(w.yc - r.yc) <= h * .55){ r.words.push(w); r.yc = r.words.reduce((t, x) => t + x.yc, 0) / r.words.length; } else rows.push({yc: w.yc, words: [w]}); });
+    rows.forEach(r => r.words.sort((a, b) => a.b.x0 - b.b.x0));
+    // beløb der står lodret midt på et kort: flyt det op til tekstlinjen uden beløb lige over/under
+    const hasAmt = r => r.words.some(w => amtOf(w) && w.b.x1 > W * .5), onlyAmt = r => hasAmt(r) && r.words.every(w => (amtOf(w) && w.b.x1 > W * .5) || w.t.length <= 2);
+    const textNoAmt = r => r && !hasAmt(r) && r.words.some(w => /[A-Za-zÆØÅæøå]{3,}/.test(w.t) && w.b.x0 < W * .6);
+    for (let i = 0; i < rows.length; i++){ const r = rows[i]; if (!onlyAmt(r)) continue;
+      const p = rows[i - 1], n = rows[i + 1], tgt = textNoAmt(p) && r.yc - p.yc < h * 1.6 ? p : textNoAmt(n) && n.yc - r.yc < h * 1.6 ? n : null;
+      if (tgt){ tgt.words = tgt.words.concat(r.words).sort((a, b) => a.b.x0 - b.b.x0); rows.splice(i--, 1); } }
+    lines = rows;
+  }
+  const subs = lines.filter(l => l.words.length > 1 && dateOf(l.words.map(w => w.t).join(' ')) && /^[A-Za-zÆØÅæøå]{3,}/.test(l.words[0].t)).map(l => l.words[0].b.x0).sort((a, b) => a - b);
+  const textX = subs.length ? subs[Math.floor(subs.length / 2)] - W * .03 : 0;
+  lines.forEach(l => {
+    const ws = l.words.filter(w => w.t.trim()), txt = ws.map(w => w.t).join(' '); if (!ws.length) return;
+    let ai = -1, a = null; for (let i = ws.length - 1; i >= 0; i--){ const x = amtOf(ws[i]); if (x && ws[i].b.x1 > W * .5){ ai = i; a = x; break; } }
+    const words = ws.slice(0, ai < 0 ? ws.length : ai).filter(w => w.b.x1 > textX && !(w.t.length === 1 && !/\d/.test(w.t)));
+    let text = words.map(w => w.t).join(' ').replace(/[…>»›|—–]+/g, ' ').replace(/\s+[^\sA-Za-zÆØÅæøå0-9]{1,2}$/, '').replace(/\d{6,}/g, '…').replace(/\s{2,}/g, ' ').trim();
+    const d = dateOf(txt), isSub = pend && !pend.sub;
+    if (d && (isSub || !a) && !/saldo/i.test(txt) && !/^(man|tirs|ons|tors|fre|lør|søn)dag/i.test(txt)){ // underlinje med dato (+ saldo)
+      if (isSub){ pend.d = d; pend.sub = true; if (a && !/planlagt/i.test(txt)) pend.saldo = a.v * (a.sign || 1); if (/planlagt/i.test(txt)) pend.planned = true; return; }
+    }
+    if (d && (/saldo/i.test(txt) || /^(man|tirs|ons|tors|fre|lør|søn)dag/i.test(txt) || !a)){ curDate = d; pend = null; hdrSaldo = /saldo/i.test(txt) && a ? a.v * (a.sign || 1) : null; return; }
+    if (!a){ if (isSub && /[A-Za-zÆØÅæøå]{3,}/.test(text)) pend.sub = true; return; }
+    if (!/[A-Za-zÆØÅæøå]{2,}/.test(text)) return;
+    if (/^(januar|februar|marts|april|maj|juni|juli|august|september|oktober|november|december)( \d{4})?$/i.test(text) || /^(i alt|total|saldo|disponibel)\b/i.test(text)) { pend = null; return; }
+    const g = greenAt ? greenAt(a.b) : 0;
+    pend = {text, abs: a.v, sign: a.sign, green: g > .25, d: curDate, saldo: hdrSaldo != null ? hdrSaldo : NaN, sub: false};
+    hdrSaldo = null; out.push(pend);
+  });
+  const anyGreen = out.some(t => t.green), anyMinus = out.some(t => t.sign < 0);
+  out.forEach(t => { t.amt = t.abs * (t.sign > 0 || t.green ? 1 : t.sign < 0 ? -1 : anyGreen || !anyMinus ? -1 : 1); });
+  return out;
+}
+async function importShots(files){
+  const b = B(), m0 = curRecMonth(b);
+  openModal(`<h2>Læser skærmbillede${files.length > 1 ? 'r' : ''}</h2><p class="muted" id="ocrSt">Henter tekstgenkendelse… (første gang ca. 10 MB, derefter husker telefonen den)</p><p class="muted" style="font-size:12.5px">Billederne bliver læst her på din egen telefon/computer og sendes ikke nogen steder hen.</p>`);
+  const st = t => { const e = $('#ocrSt'); if (e) e.textContent = t; };
+  let all = [];
+  try {
+    const w = await ocrLoad(st);
+    for (const [fi, f] of files.entries()){
+      st(`Læser billede ${fi + 1} af ${files.length}…`);
+      const im = await ocrImage(f), sc = Math.min(3, Math.max(1, 900 / im.naturalWidth)), cv = document.createElement('canvas');
+      cv.width = Math.round(im.naturalWidth * sc); cv.height = Math.round(im.naturalHeight * sc);
+      const cx = cv.getContext('2d', {willReadFrequently: true}); cx.imageSmoothingQuality = 'high'; cx.drawImage(im, 0, 0, cv.width, cv.height);
+      const {data} = await w.recognize(cv, {}, {blocks: true});
+      const lines = []; (data.blocks || []).forEach(bl => bl.paragraphs.forEach(p => p.lines.forEach(l => lines.push({words: l.words.map(x => ({t: x.text, b: x.bbox}))}))));
+      const px = cx.getImageData(0, 0, cv.width, cv.height).data;
+      const greenAt = bb => { let n = 0, g = 0; for (let y = bb.y0; y < bb.y1; y += 2) for (let x = bb.x0; x < bb.x1; x += 2){ const i = (y * cv.width + x) * 4; n++; if (px[i + 1] > px[i] + 30 && px[i + 1] > px[i + 2] + 15) g++; } return n ? g / n : 0; };
+      all = all.concat(parseShot(lines, cv.width, greenAt));
+    }
+  } catch (e){ closeModal(); toast('Kunne ikke læse billedet: ' + (e && e.message || e)); return; }
+  const seen = new Set(); all = all.filter(t => { const k = [t.text, t.amt, t.d ? t.d.m + '-' + t.d.d : '', isFinite(t.saldo) ? t.saldo : ''].join('|'); if (seen.has(k)) return false; seen.add(k); return true; });
+  all.forEach(t => { if (!t.d) t.d = {y: +b.year, m: m0, d: 1}; });
+  if (window.__shotKeep){ all = window.__shotKeep.concat(all.filter(t => !window.__shotKeep.some(k => k.text === t.text && k.amt === t.amt && k.d.m === t.d.m && k.d.d === t.d.d))); window.__shotKeep = null; }
+  if (!all.length){ closeModal(); toast('Fandt ingen beløb i billedet – prøv et skarpere skærmbillede'); return; }
+  shotReview(all);
+}
+function shotReview(rows){
+  const b = B(), planned = rows.filter(r => r.planned).length;
+  const row = (r, i) => `<div class="srw ${r.amt > 0 ? 'inc' : ''}" data-sr="${i}"><input class="inp srt" data-sf="text" value="${esc(r.text)}" placeholder="Tekst" aria-label="Tekst">
+    <input class="inp" data-sf="d" value="${r.d.d}/${r.d.m + 1}" aria-label="Dato"><button class="btn small srs" data-act="srSign" data-i="${i}" title="Skift mellem ind og ud" aria-label="${r.amt < 0 ? 'Udgift – tryk for indtægt' : 'Indtægt – tryk for udgift'}">${r.amt < 0 ? '−' : '+'}</button><input class="inp num" data-sf="amt" inputmode="decimal" value="${dec2(Math.abs(r.amt))}" aria-label="Beløb"><button class="btn ghost small" data-act="srDel" data-i="${i}" aria-label="Fjern linje">✕</button></div>`;
+  const draw = () => { const tb = $('#srBody'); if (tb) tb.innerHTML = rows.map((r, i) => r.del ? '' : row(r, i)).join(''); const n = rows.filter(r => !r.del); const inc = n.filter(r => r.amt > 0).reduce((t, r) => t + r.amt, 0), ex = n.filter(r => r.amt < 0).reduce((t, r) => t - r.amt, 0); const s = $('#srSum'); if (s) s.innerHTML = `${n.length} linjer · ind <b class="st-good">${dec2(inc)}</b> · ud <b>${dec2(ex)}</b>`; };
+  openModal(`<h2>Tjek det aflæste</h2><p class="muted" style="margin:0 0 8px;font-size:13px">Ret tekst, beløb eller fortegn hvis noget er læst forkert (grønne beløb i banken tælles som indtægt). Næste trin fordeler linjerne på budgetposterne.${planned ? ` ${planned} linjer er <b>planlagte</b> betalinger – de er ikke gået igennem endnu.` : ''}</p>
+    <div id="srBody" class="srl"></div>
+    <p id="srSum" style="margin:8px 0;font-size:13.5px"></p>
+    <div class="acts"><button class="btn small" data-act="srAdd">+ Tilføj linje</button><button class="btn small" data-act="shot">📷 Flere billeder</button><span class="sp"></span><button class="btn" data-act="close">Annuller</button><button class="btn primary" data-act="srGo">Fortsæt</button></div>`, sheet => {
+    draw();
+    sheet.addEventListener('input', e => { const t = e.target, tr = t.closest('[data-sr]'); if (!tr) return; const r = rows[+tr.dataset.sr];
+      if (t.dataset.sf === 'text') r.text = t.value;
+      if (t.dataset.sf === 'amt'){ const v = parseAmtDk(t.value); if (isFinite(v)) r.amt = Math.abs(v) * (r.amt < 0 ? -1 : 1); }
+      if (t.dataset.sf === 'd'){ const mm = t.value.match(/(\d{1,2})\D+(\d{1,2})/); if (mm && +mm[2] >= 1 && +mm[2] <= 12) r.d = {y: r.d.y, m: +mm[2] - 1, d: +mm[1]}; }
+    });
+    sheet.addEventListener('change', e => { if (e.target.dataset.sf) draw(); });
+    MODAL_ACTS = {
+      srSign(t){ const r = rows[+t.dataset.i]; r.amt = -r.amt; draw(); },
+      srDel(t){ rows[+t.dataset.i].del = true; draw(); },
+      srAdd(){ rows.push({text: '', amt: -0, d: {y: +b.year, m: curRecMonth(b), d: 1}, saldo: NaN}); draw(); const ins = document.querySelectorAll('#srBody [data-sf=text]'); ins.length && ins[ins.length - 1].focus(); },
+      shot(){ const keep = rows.filter(r => !r.del); closeModal(); window.__shotKeep = keep; $('#shotIn').click(); },
+      srGo(){ const tx = rows.filter(r => !r.del && r.amt && r.text.trim()).map((r, k) => ({k, d: r.d, amt: Math.round(r.amt * 100) / 100, text: r.text.trim(), saldo: r.saldo}));
+        const yr = tx.filter(t => t.d.y === +b.year); if (!yr.length){ toast(`Ingen linjer fra ${b.year}`); return; }
+        const cnt = {}; yr.forEach(t => { cnt[t.d.m] = (cnt[t.d.m] || 0) + 1; }); const ms = Object.keys(cnt).map(Number).sort((x, y) => x - y);
+        const m = ms.includes(curRecMonth(b)) ? curRecMonth(b) : ms.reduce((x, y) => cnt[y] > cnt[x] ? y : x, ms[0]);
+        closeModal(); statementModal(tx, m, ms); }
+    };
+  }, true);
 }
 function statementModal(tx, m, ms){
   const b = B(); const asc = tx.length > 1 && (tx[0].d.y * 400 + tx[0].d.m * 32 + tx[0].d.d) <= (tx[tx.length - 1].d.y * 400 + tx[tx.length - 1].d.m * 32 + tx[tx.length - 1].d.d);
@@ -3488,6 +3601,7 @@ document.addEventListener('change', e => {
   if (t.id === 'fileIn' && t.files[0]){ importExcel(t.files[0]); t.value = ''; }
   if (t.id === 'backupIn' && t.files[0]){ importBackup(t.files[0]); t.value = ''; }
   if (t.id === 'csvIn' && t.files[0]){ importStatement(t.files[0]); t.value = ''; }
+  if (t.id === 'shotIn' && t.files.length){ importShots([...t.files]); t.value = ''; }
   if (t.dataset && t.dataset.docup && t.files[0]){ uploadDoc(t.dataset.docup, t.files[0], t.dataset.who || ''); t.value = ''; }
   if (t.dataset.im !== undefined){ const lid = t.dataset.im; const m = S.ins.lines[lid] || (S.ins.lines[lid] = {}); m[t.dataset.k] = t.value; saveIns(); }
 });
@@ -4248,6 +4362,7 @@ const ACTS = {
     h[t.dataset.k] = +t.dataset.d ? addMonthsStr(now, 1) : 'always'; S.hh = Object.assign({}, S.hh, {remHide: h}); saveHH(); render(); toast(+t.dataset.d ? 'Skjult i en måned' : 'Skjult – kan vises igen under Skjulte'); },
   remShow(t){ const h = remHideMap(); delete h[t.dataset.k]; S.hh = Object.assign({}, S.hh, {remHide: h}); saveHH(); render(); toast('Vises igen'); },
   csv(){ $('#csvIn').click(); },
+  shot(){ $('#shotIn').click(); },
   goalEdit(t){ goalModal(t.dataset.l); },
   async openDoc(t){ const d = ((S.docs.lines || {})[t.dataset.l] || [])[+t.dataset.i]; if (!d || !S.assets || !S.assets.resolve) return; try { const url = await S.assets.resolve(d.id); const a = document.createElement('a'); a.href = url; a.download = d.name; document.body.appendChild(a); a.click(); a.remove(); } catch (e){ toast('Kunne ikke hente dokumentet'); } },
   delDoc(t){ const lid = t.dataset.l, i = +t.dataset.i, d = ((S.docs.lines || {})[lid] || [])[i]; if (!d) return;

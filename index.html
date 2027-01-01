@@ -407,7 +407,12 @@ details.fold[open]>summary::before{transform:rotate(90deg)}
 body{overflow-x:clip}
 .provbox>summary .badge{white-space:normal;display:inline-block;max-width:100%;margin-top:4px;line-height:1.3}
 .prow .pv{min-width:0}
-.flag{flex:0 1 auto;min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.flag{flex:0 1 auto;min-width:0;max-width:100%;white-space:normal;overflow-wrap:break-word}
+.cathead h3 .cn{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cathead h3 .flag{flex:none;white-space:nowrap}
+
+#view .muted{overflow-wrap:break-word}
+p:has(+ details.more[open]){display:none}
+details.fold>summary{flex-wrap:wrap;row-gap:4px}details.fold>summary>.badge{white-space:normal}
 /* v72: mobil pr. person */
 .tover{border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-top:10px}
 .tover .thead,.tover .tsum,.tover .ttot{display:flex;align-items:center;gap:8px;padding:9px 12px}
@@ -445,6 +450,7 @@ nav.tabs .more{display:none}
 details.menu{position:relative}
 details.menu>summary{list-style:none;cursor:pointer;width:40px;height:36px;border:1px solid var(--line);border-radius:10px;display:grid;place-items:center;background:var(--surface);font-size:18px;line-height:1;color:var(--ink-2)}
 details.menu>summary::-webkit-details-marker{display:none}
+details.menu>summary.btn{width:auto;height:auto;display:inline-flex;font-size:inherit;color:var(--ink);padding:5px 10px}
 .menu-b{position:absolute;right:0;top:42px;z-index:20;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.12);padding:8px;display:flex;flex-direction:column;gap:6px;min-width:190px}
 .status .st-top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
 .status .st-res .l{font-size:13px;color:var(--ink-2);font-weight:500}

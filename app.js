@@ -264,7 +264,11 @@ function renderShell(){
 }
 /* hash = "#fane" eller "#fane/element-id" (hop til et kort, fx fra huskelisten) */
 document.addEventListener('toggle', e => { const d = e.target; if (!d.open || !d.matches || !d.matches('details.menu')) return; const p = d.querySelector('.menu-pop, .menu-b'); if (!p) return;
-  p.style.left = ''; p.style.right = ''; const r = p.getBoundingClientRect(); if (r.left < 8){ p.style.right = 'auto'; p.style.left = '0'; } else if (r.right > document.documentElement.clientWidth - 8){ p.style.left = 'auto'; p.style.right = '0'; } }, true);
+  // hold menuen inden for skærmen (screen.width bruges, fordi mobilbrowsere kan gøre innerWidth bredere end skærmen)
+  p.style.left = ''; p.style.right = ''; p.style.maxWidth = ''; const vw = Math.min(innerWidth, document.documentElement.clientWidth, screen.width || innerWidth), dr = d.getBoundingClientRect();
+  p.style.maxWidth = (vw - 16) + 'px'; const r = p.getBoundingClientRect(); let left = r.left;
+  if (r.right > vw - 8) left -= r.right - (vw - 8); if (left < 8) left = 8;
+  if (left !== r.left){ p.style.right = 'auto'; p.style.left = (left - dr.left) + 'px'; } }, true);
 function routeFromHash(){ const [h, a] = location.hash.slice(1).split('/'); if (TABS.some(t => t[0] === h)) S.tab = h; const id = a ? decodeURIComponent(a) : ''; const ct = id && (CARD_TAB[id] || CARD_TAB[id.split('-')[0]]); if (ct) S.tab = ct; return id; }
 /* gør et element synligt: åbn foldede afsnit, sammenfoldede kort og det rigtige faneblad */
 function revealEl(el){
@@ -727,7 +731,7 @@ function budgetList(b){
     const closed = !act && closedCats.has(cat.id);
     h += `<section class="cat ${closed ? 'closed' : ''}" data-cat="${cat.id}"><div class="card">
       <div class="cathead" data-act="toggleCat" data-c="${cat.id}"><svg class="caret" width="14" height="14" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2.4" fill="none" stroke-linecap="round"/></svg>
-        <h3>${esc(cat.name)} <span class="flag">${TYPES[cat.type] || ''}</span>${resetsYearly(cat) ? '<span class="flag" title="Nulstilles ved nyt budgetår – kun faste poster bevares">↺ nyt år</span>' : ''}</h3><span class="tot num" data-tot="c:${cat.id}:t">${kr(sum(c.byCat[cat.id]))}</span>
+        <h3><span class="cn">${esc(cat.name)}</span> <span class="flag">${TYPES[cat.type] || ''}</span>${resetsYearly(cat) ? '<span class="flag" title="Nulstilles ved nyt budgetår – kun faste poster bevares">↺ nyt år</span>' : ''}</h3><span class="tot num" data-tot="c:${cat.id}:t">${kr(sum(c.byCat[cat.id]))}</span>
         <button class="btn ghost small" data-act="editCat" data-c="${cat.id}" aria-label="Redigér kategori">⋯</button></div>
       <div class="catbody">`;
     if (!mobile){
@@ -4044,7 +4048,7 @@ function aarsCard(Y){
 }
 function taxView(){
   const Y = taxYear(), m = new Date().getMonth();
-  return taxCard(Y) + (m >= 2 && m <= 5 ? aarsCard(Y - 1) : `<details class="fold card" style="padding:12px 16px"><summary>Årsopgørelse ${Y - 1} ${aarsBadge(Y - 1)}</summary>${aarsCard(Y - 1).replace(/^<div class="card" id="aarsCard">/, '<div id="aarsCard">')}</details>`);
+  return taxCard(Y) + (m >= 2 && m <= 5 ? aarsCard(Y - 1) : `<details class="fold card" style="padding:12px 16px"><summary>Årsopgørelse ${Y - 1} ${aarsBadge(Y - 1)}</summary>${aarsCard(Y - 1).replace(/^<div class="card" id="aarsCard"><h2>[\s\S]*?<\/h2>/, '<div id="aarsCard">')}</details>`);
 }
 function taxModal(kind, Y, key){
   const t = taxCalc(+Y), ps = t.ps;

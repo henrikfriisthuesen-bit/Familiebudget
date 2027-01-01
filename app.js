@@ -696,8 +696,8 @@ function vBudget(){
       return `<div class="field">Afstemt<div class="inp" style="background:var(--surface-2);display:flex;align-items:center">${last < 0 ? '<span class="muted">Ingen måneder afstemt endnu</span>' : `Til og med ${MONL[last]}${b.reconciled ? ` <span class="muted" style="margin-left:6px">(${esc(b.reconciled)})</span>` : ''}`}</div></div>`; })()}
   </div>
   <div class="toolbar" style="margin:12px 0 0">
-    <span class="badge acc">Resultat <b class="num" data-tot="res">${(c.res >= 0 ? '+' : '') + kr(c.res)}</b></span>
-    <span class="badge">${(b.rec || []).every(Boolean) ? 'Saldo ultimo dec.' : 'Forventet saldo ultimo dec.'} <b class="num" data-tot="endBal">${kr(c.endBal)}</b></span>
+    <span class="badge ${c.endBal < 0 ? 'crit' : 'acc'}">${(b.rec || []).every(Boolean) ? 'Saldo ultimo dec.' : 'Forventet saldo ultimo dec.'} <b class="num" data-tot="endBal">${kr(c.endBal)}</b></span>
+    <span class="badge">Årets resultat <b class="num" data-tot="res">${(c.res >= 0 ? '+' : '') + kr(c.res)}</b></span>
     <span style="flex:1"></span>
     ${mobile ? `<span class="seg" role="group" aria-label="Visning"><button class="btn small ${store.get('budget.view') !== 'grid' ? 'primary' : ''}" data-act="bview" data-v="list">☰ Liste</button><button class="btn small ${store.get('budget.view') === 'grid' ? 'primary' : ''}" data-act="bview" data-v="grid">▦ Skema</button></span>` : ''}
     <button class="btn small" data-act="newPost">+ Ny post</button>
@@ -755,7 +755,7 @@ function budgetList(b){
         const nzc = l.amounts.filter(v => +v).length;
         h += `<button class="lrow" data-act="editLine" data-c="${cat.id}" data-l="${l.id}"><div class="nm"><div>${esc(l.name)}${l.oneOff ? ' <span class="flag">engang</span>' : ''}${(f => f ? ' ' + f : '')(riseFlag(b, l))}${knownChange(l, +S.year + 1) ? ' <span class="flag">↗ ' + (+S.year + 1) + '</span>' : ''}${l.ends ? ' <span class="flag">udgår</span>' : ''}</div>
           <div class="spark">${l.amounts.map(v => +v ? `<i style="height:${Math.max(2, Math.abs(v) / mx * 16)}px"></i>` : '<i class="z"></i>').join('')}</div></div>
-          <div class="amt num">${kr(sum(l.amounts))}<small>${nzc === 12 ? fmt(l.amounts[11]) + ' /md' : nzc + ' betalinger'}</small></div></button>`;
+          <div class="amt num">${kr(sum(l.amounts))}<small>${(() => { if (nzc < 12) return nzc + ' betaling' + (nzc === 1 ? '' : 'er'); const cnt = {}; l.amounts.forEach(v => cnt[+v] = (cnt[+v] || 0) + 1); const [mv, mc] = Object.entries(cnt).sort((p, q) => q[1] - p[1])[0]; return mc >= 10 ? fmt(+mv) + ' /md' : 'gns. ' + fmt(Math.round(sum(l.amounts) / 12)) + ' /md'; })()}</small></div></button>`;
       }
     }
     h += `<div style="padding:8px 10px"><button class="btn ghost small" data-act="addLine" data-c="${cat.id}">+ Tilføj post</button></div></div></div></section>`;
@@ -871,18 +871,18 @@ function riseList(b){
 function riseFlag(b, l){
   const x = riseList(b).find(r => r.l === l); if (!x) return '';
   const py = +b.year - 1, t = x.inc ? `Lavere end ${py}: ${fmt(x.ot)} → ${fmt(x.nt)} kr i alt` : x.isNew ? `Ny post i ${b.year}` : x.var || x.nm === x.om ? `${py}: ${fmt(x.ot)} kr i alt → ${b.year}: ${fmt(x.nt)} kr` : `${py}: ${fmt(x.om)} → ${b.year}: ${fmt(x.nm)} kr pr. betaling`;
-  return `<span class="flag ${x.inc ? 'dn' : 'up'}" title="${esc(t)}">${x.inc ? '▼' : '▲'} ${x.isNew ? 'ny' : (x.inc ? '−' : '+') + fmt(Math.abs(x.var || x.inc || x.nm === x.om ? x.dy : x.nm - x.om)) + (x.var || x.inc || x.nm === x.om ? '/år' : '')}</span>`;
+  return `<span class="flag ${x.inc ? 'dn' : 'up'}" title="${esc(t)}">${x.inc ? '▼' : '▲'} ${x.isNew ? 'ny' : (x.inc ? '−' : '+') + fmt(Math.abs(x.var || x.inc || x.nm <= x.om ? x.dy : x.nm - x.om)) + (x.var || x.inc || x.nm <= x.om ? '/år' : '')}</span>`;
 }
 function riseCard(b){
   const list = riseList(b); if (!list.length) return '';
-  const py = +b.year - 1, up = list.filter(x => !x.inc), dn = list.filter(x => x.inc), sal = up.filter(x => viaSalary(x.l) || (x.pl && viaSalary(x.pl)));
+  const py = +b.year - 1, up = list.filter(x => !x.inc), dn = list.filter(x => x.inc), sal = up.filter(x => viaSalary(x.l) || (x.pl && viaSalary(x.pl))), salOpen = sal.filter(x => { const ch = transferChanges(b, x.l); return !ch.length || !ch.every(cc => (S.hh.trDone || {})[trKey(b.year, x.l.id, cc.m)]); });
   const totUp = sum(up.map(x => x.dy)), totDn = sum(dn.map(x => -x.dy)), c = calc(b);
   const tr = allLines(b, (l, cc) => cc.type === 'income' && /overf(ø|oe)rt fra/i.test(l.name)), need = c.endBal < 0 ? Math.ceil(-c.endBal / 12 / 10) * 10 : 0;
-  const what = x => x.isNew ? `Ny post: ${fmt(x.ns.amt)} kr ${schedLabel(x.ns)}` : x.var || x.inc ? `${fmt(x.ot)} → <b>${fmt(x.nt)} kr</b> i alt (${py} → ${b.year})` : x.nm === x.om ? `${fmt(x.nm)} kr pr. betaling, men ${x.ns.n} betalinger mod ${x.os.n} i ${py} · ${schedLabel(x.ns)}` : `${fmt(x.om)} → <b>${fmt(x.nm)} kr</b> pr. betaling · ${schedLabel(x.ns)}`;
+  const what = x => x.isNew ? `Ny post: ${fmt(x.ns.amt)} kr ${schedLabel(x.ns)}` : x.var || x.inc ? `${fmt(x.ot)} → <b>${fmt(x.nt)} kr</b> i alt (${py} → ${b.year})` : x.nm === x.om ? `${fmt(x.nm)} kr pr. betaling, men ${x.ns.n} betalinger mod ${x.os.n} i ${py} · ${schedLabel(x.ns)}` : x.nm < x.om && x.ns.n > x.os.n ? `${fmt(x.om)} → <b>${fmt(x.nm)} kr</b> pr. betaling, men ${x.ns.n} betalinger mod ${x.os.n} i ${py} · ${schedLabel(x.ns)}` : `${fmt(x.om)} → <b>${fmt(x.nm)} kr</b> pr. betaling · ${schedLabel(x.ns)}`;
   const row = x => `<div class="idea" style="padding:8px 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:170px"><b>${esc(x.l.name)}</b> <span class="muted" style="font-size:12.5px">· ${esc(x.c.name)}</span>${sal.includes(x) ? ' <span class="flag up">↔ lønkonto</span>' : ''}<div style="font-size:13.5px">${what(x)}</div></span><span style="display:flex;gap:6px;align-items:center;margin-left:auto"><span class="num ${x.inc ? 'st-crit' : ''}" style="font-weight:600;white-space:nowrap">${x.inc ? '−' : '+'}${fmt(Math.abs(x.dy))} kr/år</span><button class="btn small ghost" data-act="editLine" data-c="${x.c.id}" data-l="${x.l.id}">Ret</button></span></div>`;
   return `<div class="card"><h2>Forhøjet i ${esc(b.year)} <span class="hint">i forhold til ${py}</span></h2>
     <p style="margin:0 0 6px">${up.length} post${up.length === 1 ? '' : 'er'} stiger med i alt <b>${kr(totUp)}/år</b> (ca. ${kr(totUp / 12)}/md)${dn.length ? `, og ${dn.length} indtægt${dn.length === 1 ? '' : 'er'} falder med ${kr(totDn)}/år` : ''}.</p>
-    ${sal.length ? `<div class="banner warn">↔ <b>Ret den faste overførsel til lønkontoen</b> for ${sal.map(x => `${esc(x.l.name)} (${x.isNew || x.var || x.nm === x.om ? fmt(x.nt) + ' kr i alt' : fmt(x.om) + ' → ' + fmt(x.nm) + ' kr ' + schedLabel(x.ns)})`).join(', ')} – ${sal.length > 1 ? 'de' : 'den'} trækkes fra lønkontoen og betales tilbage fra budgetkontoen.</div>` : ''}
+    ${salOpen.length ? `<div class="banner warn">↔ <b>Ret den faste overførsel til lønkontoen</b> for ${salOpen.map(x => `${esc(x.l.name)} (${x.isNew || x.var || x.nm === x.om ? fmt(x.nt) + ' kr i alt' : fmt(x.om) + ' → ' + fmt(x.nm) + ' kr ' + schedLabel(x.ns)})`).join(', ')} – ${salOpen.length > 1 ? 'de' : 'den'} trækkes fra lønkontoen og betales tilbage fra budgetkontoen.</div>` : ''}
     <p class="muted" style="font-size:13px;margin:6px 0">${c.endBal < 0 ? `Med de nuværende overførsler ender saldoen ultimo december ${esc(b.year)} på <b>${kr(c.endBal)}</b>. Skal det dækkes, skal de faste overførsler fra lønkonto til budgetkonto hæves med ca. <b>${kr(need)}/md</b> i alt${tr.length > 1 ? ` – ca. ${kr(Math.ceil(need / tr.length / 10) * 10)}/md pr. overførsel (${tr.map(t => esc(t.l.name.replace(/^overf(ø|oe)rt fra\s*/i, ''))).join(' og ')})` : ''}.` : `Med de nuværende overførsler ender saldoen ultimo december ${esc(b.year)} på +${kr(c.endBal)}, så de faste overførsler fra lønkonto til budgetkonto kan blive som de er.`}</p>
     <details class="fold" ${b.draft ? 'open' : ''}><summary>Vis de ${list.length} poster</summary>${list.map(row).join('')}</details></div>`;
 }
@@ -1173,7 +1173,7 @@ function yearReport(y){
   const dev = recDevResult(b), ended = allLines(b, l => l.ends || (l.endDate && ymParse(l.endDate).y === +y)).map(x => x.l.name);
   const li = (x, neg) => `<tr><td>${esc(x.l.name)} <span class="muted" style="font-size:12px">· ${esc(x.cat.name)}</span></td><td class="num ${neg ? 'st-good' : 'st-crit'}">${x.d > 0 ? '+' : ''}${fmt(x.d)}</td></tr>`;
   openModal(`<h2>Årsopgørelse ${esc(y)}${done ? '' : ' <span class="badge warn">foreløbig</span>'}</h2><p class="muted" style="margin:0 0 12px">${done ? 'Alle 12 måneder er afstemt.' : rc + ' af 12 måneder er afstemt – resten er budgettal.'}</p>
-    <div class="tiles t4">${tile('Resultat', `<span class="${c.res < 0 ? 'st-crit' : 'st-good'}">${c.res >= 0 ? '+' : ''}${kr(c.res)}</span>`, c.res >= 0 ? 'overskud' : 'underskud')}${tile('I forhold til budget', `${dev >= 0 ? '+' : ''}${kr(dev)}`, dev >= 0 ? 'bedre end planlagt' : 'dårligere end planlagt')}${tile('Sat til side', kr(saved), 'til opsparing')}${tile('Saldo', kr(c.endBal), 'fra ' + kr(startOf(b)))}</div>
+    <div class="tiles t4">${tile('Årets resultat', `<span class="${c.endBal < 0 ? 'st-crit' : c.res < 0 ? 'st-warn' : 'st-good'}">${c.res >= 0 ? '+' : ''}${kr(c.res)}</span>`, 'indtægter minus udgifter')}${tile('I forhold til budget', `${dev >= 0 ? '+' : ''}${kr(dev)}`, dev >= 0 ? 'bedre end planlagt' : 'dårligere end planlagt')}${tile('Sat til side', kr(saved), 'til opsparing')}${tile('Saldo ultimo december', `<span class="${c.endBal < 0 ? 'st-crit' : 'st-good'}">${kr(c.endBal)}</span>`, 'startsaldo ' + kr(startOf(b)))}</div>
     ${devs.filter(x => x.d > 0).length ? `<h4 style="margin:14px 0 4px">Over budget</h4><table class="t"><tbody>${devs.filter(x => x.d > 0).slice(0, 5).map(x => li(x)).join('')}</tbody></table>` : ''}
     ${devs.filter(x => x.d < 0).length ? `<h4 style="margin:14px 0 4px">Under budget</h4><table class="t"><tbody>${devs.filter(x => x.d < 0).reverse().slice(0, 5).map(x => li(x, true)).join('')}</tbody></table>` : ''}
     ${yoy.length ? `<h4 style="margin:14px 0 4px">Steget mest siden ${+y - 1}</h4><table class="t"><tbody>${yoy.map(x => `<tr><td>${esc(x.l.name)}</td><td class="num muted">${fmt(x.a)}</td><td class="num">${fmt(x.n)}</td><td class="num st-crit">+${fmt(x.n - x.a)}</td></tr>`).join('')}</tbody></table>` : ''}
@@ -1924,7 +1924,7 @@ function statementModal(tx, m, ms, ed){
     <p id="stSum" style="margin:10px 0 4px;font-size:13.5px"></p>
     <label class="chk"><input type="checkbox" id="stZero"><span>Sæt budgetposter uden bevægelse i ${MONL[m]} til 0 (de blev ikke betalt)</span></label>
     ${saldoRow != null ? `<label class="chk"><input type="checkbox" id="stSaldo" checked><span>Brug saldoen fra kontoudtoget (${kr(saldoRow)}) som banksaldo ultimo ${MONL[m]}</span></label>` : ''}
-    <label class="chk"><input type="checkbox" id="stMark"><span>Markér ${MONL[m]} som afstemt bagefter</span></label>
+    <label class="chk"><input type="checkbox" id="stMark"><span>Markér ${MONL[m]} som afstemt bagefter${new Date() < lastBankDay(+b.year, m) ? ` <span class="muted" style="font-size:12.5px">– ${MONL[m]} er ikke slut endnu, så vent hellere</span>` : ''}</span></label>
     <div class="acts">${ed ? '<button class="btn small" data-act="stMore">📷 Flere billeder</button>' : ''}<span class="sp"></span><button class="btn" data-act="close">Annuller</button><button class="btn primary" data-act="stGo">Opdatér afstemningen</button></div>`, sheet => {
     const sums = () => { const per = {}; let un = 0, unN = 0; rows.forEach(t => { if (t.del) return; if (!t.sel){ un += t.amt; unN++; return; } if (t.sel === '__ign') return; const key = t.sel === '__new' ? '__new:' + t.text : t.sel; per[key] = (per[key] || 0) + t.amt; }); return {per, un, unN}; };
     const draw = () => { const {per, un, unN} = sums(); const n = Object.keys(per).length; $('#stSum').innerHTML = `${n} post${n !== 1 ? 'er' : ''} opdateres. ${unN ? `<span class="st-crit">${unN} bevægelse${unN > 1 ? 'r' : ''} mangler en post (${fmt(un)} kr)</span>` : '<span class="st-good">✓ Alle bevægelser er fordelt</span>'}`;
@@ -2489,7 +2489,7 @@ function newYearModal(){
   const draw = () => {
     const {nb, changes, adv, raised} = buildNextYear(from, o); const c0 = calc(from), c1 = calc(nb);
     $('#nyPrev').innerHTML = `<div class="tiles t3">${tile('Indtægter ' + ny, kr(c1.incT), (c1.incT - c0.incT >= 0 ? '+' : '') + fmt(c1.incT - c0.incT) + ' vs. ' + S.year)}${tile('Udgifter ' + ny, kr(c1.expT), (c1.expT - c0.expT >= 0 ? '+' : '') + fmt(c1.expT - c0.expT) + ' vs. ' + S.year)}${tile('Resultat ' + ny, kr(c1.res), 'startsaldo ' + kr(nb.startBalance))}</div>
-      ${adv ? `<div class="banner warn">⚠ Uden justering går ${ny} ${kr(adv.def)} i minus. ${adv.tl.length ? `Forslag: <b>+${kr(adv.per)} pr. person pr. måned</b> på overførslerne. <label class="chk" style="margin-top:6px"><input type="checkbox" id="oRaise" ${o.raise ? 'checked' : ''}><span>Læg forhøjelsen ind automatisk</span></label>` : ''}</div>` : ''}
+      ${adv ? `<div class="banner warn">⚠ Uden justering ender saldoen ultimo december ${ny} på ${kr(-adv.def)}. ${adv.tl.length ? `Forslag: <b>+${kr(adv.per)} pr. person pr. måned</b> på overførslerne. <label class="chk" style="margin-top:6px"><input type="checkbox" id="oRaise" ${o.raise ? 'checked' : ''}><span>Læg forhøjelsen ind automatisk</span></label>` : ''}</div>` : ''}
       <h4 style="margin:6px 0">Ændrede poster (${changes.length})</h4>
       <div class="tscroll"><table class="t"><thead><tr><th>Post</th><th>${S.year}</th><th>${ny}</th><th style="text-align:left">Hvorfor</th></tr></thead><tbody>
       ${changes.map(x => `<tr><td>${esc(x.name)}<span class="muted" style="font-size:11px"> · ${esc(x.cat)}</span></td><td class="num">${fmt(x.a)}</td><td class="num">${fmt(x.n)}</td><td style="text-align:left;white-space:normal;min-width:160px">${esc(x.notes.join(', '))}${x.review.length ? ' <span class="badge warn">⚠ ' + esc(x.review.join(', ')) + '</span>' : ''}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">Ingen ændringer – året kopieres 1:1.</td></tr>'}
@@ -2540,13 +2540,14 @@ function analyze(b){
   }
   // 2 yearly deficit
   const adv = deficitAdvice(b);
-  if (adv) out.push({id: 'deficit', icon: '⚠', title: `Året går ${kr(adv.def)} i minus`, text: adv.months ? `Forhøj den månedlige overførsel med ${kr(adv.per)} pr. person fra ${MONL[adv.from]} (${kr(adv.total)} i alt pr. måned), eller find besparelser svarende til underskuddet.` : 'Året er afsluttet – tag højde for underskuddet i næste års budget.', pot: null, raise: !!(adv.months && adv.tl.length), top: true});
+  if (adv) out.push({id: 'deficit', icon: '⚠', title: `Saldoen ultimo december bliver ${kr(-adv.def)}`, text: adv.months ? `Forhøj den månedlige overførsel med ${kr(adv.per)} pr. person fra ${MONL[adv.from]} (${kr(adv.total)} i alt pr. måned), eller find besparelser på ca. ${kr(adv.def)}.` : 'Året er afsluttet – tag højde for minusset i næste års budget.', pot: null, raise: !!(adv.months && adv.tl.length), top: true});
   // 2b overspend in reconciled months
   for (const {l, c: cat} of L){
     if (cat.type === 'income' || !l.plan) continue;
     let p = 0, a = 0; const ms = [];
     for (let m = 0; m < 12; m++) if (isRec(b, m) && l.plan[m] != null){ p += +l.plan[m] || 0; a += +l.amounts[m] || 0; if ((+l.amounts[m] || 0) > (+l.plan[m] || 0)) ms.push(MONL[m]); }
-    if (a - p > Math.max(200, p * 0.1)) out.push({id: 'over:' + l.id, icon: '🔎', title: `${l.name}: ${kr(a - p)} over budget`, text: `I de afstemte måneder er der brugt ${kr(a)} mod budgetteret ${kr(p)} (${ms.join(', ')}). Er det en varig stigning, så justér budgettet for resten af året – ellers find årsagen.`, pot: null, act: cat.type === 'insurance' ? 'forsikringer' : null});
+    const adjusted = Object.values((S.finds || {}).items || {}).some(f => f.status === 'godkendt' && f.lineId === l.id && +f.year === +b.year); // budgettet for resten af året er allerede rettet
+    if (!adjusted && a - p > Math.max(200, p * 0.1)) out.push({id: 'over:' + l.id, icon: '🔎', title: `${l.name}: ${kr(a - p)} over budget`, text: `I de afstemte måneder er der brugt ${kr(a)} mod budgetteret ${kr(p)} (${ms.join(', ')}). Er det en varig stigning, så justér budgettet for resten af året – ellers find årsagen.`, pot: null, act: cat.type === 'insurance' ? 'forsikringer' : null});
   }
   // 3 duplicate child insurance
   const kids = {};
@@ -2577,6 +2578,9 @@ function analyze(b){
       if (cat.type === 'income') continue;
       let pl = null; prev.categories.forEach(pc => pc.lines.forEach(x => { if (x.id === l.id) pl = x; }));
       if (!pl) continue; const a = sum(pl.amounts), n = sum(l.amounts);
+      // kun rigtige prisstigninger: flere betalinger til samme eller lavere pris (fx afdrag hele året) er ikke en stigning at genforhandle
+      const med = arr => { const v = arr.map(x => +x || 0).filter(x => x).sort((p, q) => p - q); return v.length ? v[Math.floor(v.length / 2)] : 0; };
+      if (med(l.amounts) <= med(pl.amounts)) continue;
       if (a > 0 && n > a * 1.05 && n - a >= 300 && !riseOk(l) && !out.some(o => o.id === 'rise:' + l.id)) out.push({id: 'yoy:' + l.id, icon: '📊', title: `${l.name}: ${pct((n / a - 1) * 100)} i forhold til ${+S.year - 1}`, text: `Fra ${kr(a)} til ${kr(n)} om året. Er stigningen nødvendig, eller kan aftalen genforhandles?`, pot: n - a, act: cat.type === 'insurance' ? 'forsikringer' : null});
     }
   }
@@ -3715,7 +3719,7 @@ async function askClaude(){
   const b = B(), c = calc(b);
   const data = b.categories.map(cat => `## ${cat.name} (${TYPES[cat.type]})\n` + cat.lines.filter(l => sum(l.amounts)).map(l => `- ${anonName(l.name)}: ${fmt(sum(l.amounts))} kr/år [${l.amounts.map(v => fmt(v)).join(', ')}]`).join('\n')).join('\n');
   const known = analyze(b).map(x => x.title).join('; ');
-  const prompt = `Du er en erfaren dansk privatøkonomisk rådgiver. Herunder er en dansk families budget for ${S.year} (to voksne, to børn, hus med realkreditlån, to biler). Beløb i kr. Tallene i [ ] er jan–dec.\n\nÅrets indtægter: ${fmt(c.incT)} kr, udgifter: ${fmt(c.expT)} kr, resultat: ${fmt(c.res)} kr. Overtræk i enkelte måneder er OK – målet er at året samlet går i plus.\n\n${data}\n\nAppen har allerede foreslået: ${known}.\n\nGiv 6-8 NYE, konkrete og prioriterede forslag til at spare penge eller få mere ud af pengene (skat/fradrag, opsparing, lån, forbrug, aftaler). For hvert forslag: en fed overskrift, 1-3 sætninger, og et realistisk estimat i kr/år hvis muligt. Skriv på dansk som punktliste. Vær ærlig om usikkerhed og sig hvad de skal tjekke. Ingen indledning eller afslutning.`;
+  const prompt = `Du er en erfaren dansk privatøkonomisk rådgiver. Herunder er en dansk families budget for ${S.year} (to voksne, to børn, hus med realkreditlån, to biler). Beløb i kr. Tallene i [ ] er jan–dec.\n\nÅrets indtægter: ${fmt(c.incT)} kr, udgifter: ${fmt(c.expT)} kr, resultat: ${fmt(c.res)} kr, startsaldo ${fmt(c.start[0])} kr, saldo ultimo december ${fmt(c.endBal)} kr. Der er kassekredit, så minus i enkelte måneder er OK – målet er at saldoen ultimo december er i plus med en lille buffer.\n\n${data}\n\nAppen har allerede foreslået: ${known}.\n\nGiv 6-8 NYE, konkrete og prioriterede forslag til at spare penge eller få mere ud af pengene (skat/fradrag, opsparing, lån, forbrug, aftaler). For hvert forslag: en fed overskrift, 1-3 sætninger, og et realistisk estimat i kr/år hvis muligt. Skriv på dansk som punktliste. Vær ærlig om usikkerhed og sig hvad de skal tjekke. Ingen indledning eller afslutning.`;
   S.aiBusy = true; S.ai = ''; render();
   try {
     const r = await S.sample(prompt, {modelTier: 'default', onText: ({text}) => { S.ai = text; const o = $('#aiOut'); if (o) o.innerHTML = md(text); }});
@@ -3741,6 +3745,10 @@ function insLines(b){ return allLines(b, (l, c) => c.type === 'insurance' || ins
 function insPrice(l){ const i = info(l), np = nextPrice(l);
   const monthlyNow = i.nz.length === 12 || (i.nz.length >= 2 && i.nz[i.nz.length - 1] === i.nz[i.nz.length - 2] && i.nz[i.nz.length - 1] < i.base);
   const nowY = np ? np.monthly * (monthlyNow || i.nz.length >= 10 || (i.nz.length >= 2 && l.amounts[11] && l.amounts[10]) ? 12 : Math.max(1, i.nz.length)) : i.last * i.nz.length;
+  // kun et rigtigt prisskift (a…a → b…b) giver en "ny pris"; uregelmæssige beløb (fx sygeforsikring i rater) eller et engangsbeløb i første måned (årlig afgift) bruger budgettets total
+  if (!np){ const seg = []; i.nz.forEach(v => { if (!seg.length || seg[seg.length - 1].v !== v) seg.push({v, n: 1}); else seg[seg.length - 1].n++; });
+    const step = seg.length === 2 && seg[0].n >= 2;
+    if (seg.length > 1 && !step) return {budget: i.total, now: Math.round(i.total), last: i.last, n: i.nz.length, next: null, change: 0}; }
   return {budget: i.total, now: Math.round(nowY), last: np ? np.monthly : i.last, n: i.nz.length, next: np, change: i.base ? ((np ? np.monthly : i.last) / i.base - 1) * 100 : 0}; }
 function vInsurance(){
   const b = B(), L = insLines(b);
@@ -4115,7 +4123,7 @@ function vIdeas(){
   const ask = find(/aktie/i), uni = find(/dsr|fagforening/i), akasse = L.filter(x => /a-kasse/i.test(x.l.name));
   const ideas = [
     ['🗓', 'Fast årsrytme', `Gennemgå budgettet i november (som nu), opret næste år med “+ Nyt år”, og indhent forsikringstilbud 2 måneder før hovedforfald. Afstem budgetkontoen hver måned – så fanger I afvigelser tidligt.`],
-    ['➕', 'Året skal gå i plus', `${creditAmt() ? `Minus i enkelte måneder dækkes af kassekreditten på ${kr(creditAmt())}` : 'Overtræk i enkelte måneder er OK'}, men saldoen ultimo december skal være i plus – gerne med en lille buffer. Går den i minus, viser appen hvor meget I hver skal hæve den månedlige overførsel – og kan lægge det ind med ét klik. Saldo ultimo december lige nu: ${(c.endBal >= 0 ? '+' : '') + kr(c.endBal)}.`],
+    ['➕', 'Året skal slutte i plus', `${creditAmt() ? `Minus i enkelte måneder dækkes af kassekreditten på ${kr(creditAmt())}` : 'Overtræk i enkelte måneder er OK'}, men saldoen ultimo december skal være i plus – gerne med en lille buffer. Går den i minus, viser appen hvor meget I hver skal hæve den månedlige overførsel – og kan lægge det ind med ét klik. Saldo ultimo december lige nu: ${(c.endBal >= 0 ? '+' : '') + kr(c.endBal)}.`],
     ['✅', 'Afstem hver måned', `Brug fanen Afstem: ret posterne til bankens tal, tjek saldoen mod banken og markér måneden som afstemt. Afviger saldoen med højst 2 kr, bogføres det som regulering (afrunding). Ellers viser appen, hvor fejlen kan ligge – fx renter, en post der er trukket to gange eller i en anden måned. Appen husker budgettallet, så I kan se hvor I bruger mere end planlagt.`],
     ['📈', 'Opsparingsrate', `I sparer ${kr(svT)} op om året – ${Math.round(svT / Math.max(1, c.incT) * 100)} % af indtægterne på budgetkontoen. Sæt et mål for hver opsparing (ferie, efterskole, buffer) og læg overskud ved årets udgang ind på den, der giver mest.`],
     ['🧒', 'Børneopsparing', `${kids ? `Med ${kids} børn: ` : ''}På en børneopsparing kan der indsættes op til 6.000 kr. pr. barn om året (maks. 72.000 kr. i alt), og afkastet er skattefrit. Et frivilligt tilvalg: pengene er barnets og bundet i mindst 7 år, så de kan ikke bruges til efterskolen – tjek reglerne i banken.`],
@@ -4488,8 +4496,11 @@ const ACTS = {
   toggleZero(t){ const k = t.dataset.k; hideZero[k] = !hideZero[k]; store.set('budget.hideZero.v2', JSON.stringify(hideZero)); render(); },
   async bankCopy(){ const txt = bankBriefText(bankBrief()); try { await navigator.clipboard.writeText(txt); toast('Oplægget er kopieret ✓'); } catch (e){ toast('Kunne ikke kopiere'); } },
   bankMet(){ S.hh.bankMeet = todayStr(); saveHH(); render(); toast('Noteret – appen minder jer om et nyt møde, når der er grund til det'); },
-  recMark(){ const b = B(), m = curRecMonth(b);
-    { const bank = b.bank && b.bank[m]; if (bank != null){ const d0 = whole(bank - calc(b).end[m]); if (d0 && Math.abs(d0) <= REC_ROUND){ bookReg(b, m, d0); toast(`Afrunding på ${kr(d0)} er bogført som regulering`); } } } b.rec = b.rec || Array(12).fill(false); b.rec[m] = true; const d = new Date(); b.reconciled = d.getDate() + '. ' + MONL[d.getMonth()] + ' ' + d.getFullYear(); saveYear(); S.recMonth = Math.min(11, m + 1); render(); window.scrollTo(0, 0); setTimeout(() => offerFuture(b, m), 400); toast(MONL[m][0].toUpperCase() + MONL[m].slice(1) + ' er afstemt ✓'); },
+  recMark(){ const b = B(), m = curRecMonth(b); const go = () => {
+    { const bank = b.bank && b.bank[m]; if (bank != null){ const d0 = whole(bank - calc(b).end[m]); if (d0 && Math.abs(d0) <= REC_ROUND){ bookReg(b, m, d0); toast(`Afrunding på ${kr(d0)} er bogført som regulering`); } } } b.rec = b.rec || Array(12).fill(false); b.rec[m] = true; const d = new Date(); b.reconciled = d.getDate() + '. ' + MONL[d.getMonth()] + ' ' + d.getFullYear(); saveYear(); S.recMonth = Math.min(11, m + 1); render(); window.scrollTo(0, 0); setTimeout(() => offerFuture(b, m), 400); toast(MONL[m][0].toUpperCase() + MONL[m].slice(1) + ' er afstemt ✓'); };
+    // en måned der ikke er slut endnu, har kun planlagte betalinger – spørg først
+    const lbd = lastBankDay(+b.year, m); lbd.setHours(23, 59, 0, 0);
+    if (new Date() < lbd) confirmModal(`${MONL[m][0].toUpperCase() + MONL[m].slice(1)} er ikke slut endnu (sidste bankdag er ${bankDayTxt(lastBankDay(+b.year, m))}). Planlagte betalinger kan nå at ændre sig, og saldoen i banken kan ikke tjekkes endnu. Markér alligevel som afstemt?`, 'Markér alligevel', go); else go(); },
   recOpen(){ const b = B(), m = curRecMonth(b); if (b.rec) b.rec[m] = false; saveYear(); render(); },
   recRest(t){ const b = B(), l = findLine(t.dataset.c, t.dataset.l), m = +t.dataset.m; if (!l) return; const v = +l.amounts[m] || 0; let n = 0;
     for (let k = m + 1; k < 12; k++) if (!isRec(b, k) && (+l.amounts[k] || 0) !== 0 && l.amounts[k] !== v){ l.amounts[k] = v; n++; }

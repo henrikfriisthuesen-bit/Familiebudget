@@ -374,7 +374,10 @@ function statusCard(b, c){
       ${ms('Laveste saldo', kr(c.min), MONL[c.minM], low ? 'st-crit' : c.min < 0 ? 'st-warn' : '')}
       ${cr ? ms('Fri på kassekreditten', kr(cr + Math.min(0, c.min)), 'når saldoen er lavest · af ' + kr(cr)) : ms('Måneder i minus', String(negN), negN ? 'se Buffer' : 'ingen', negN ? 'st-crit' : '')}
       ${ms('Årets resultat', (c.res >= 0 ? '+' : '') + kr(c.res), 'indtægter minus udgifter', c.res < 0 ? 'st-warn' : '')}
-      ${ms('Overførsel pr. md', kr(needM), 'behov · I overfører ' + kr(avgInc))}
+      ${(() => { // faste overførsler fra lønkonti mod det, der skal til for at saldoen ultimo december ender på 0 (startsaldoen regnes med)
+        const tl = incTransfers(b), trY = tl.reduce((t, l) => t + sum(l.amounts), 0); if (!tl.length) return ms('Udgifter pr. md', kr(needM), 'gennemsnit · indtægter ' + kr(avgInc));
+        const trM = trY / 12, needTr = (trY - c.endBal) / 12, diff = trM - needTr;
+        return ms('Overførsel pr. md', kr(trM), `${tl.length > 1 ? 'I alt fra ' + tl.map(l => esc(l.name.replace(/^overf(ø|oe)rt fra\s*/i, ''))).join(' og ') : esc(tl[0].name)} · behov ${kr(needTr)} · ${diff >= 0 ? kr(diff) + '/md i buffer' : kr(-diff) + '/md for lidt'}`, diff < 0 ? 'st-crit' : ''); })()}
     </div></div></div>`;
 }
 /* huskeliste + årsskifte i ét kort; klarede punkter foldes væk */

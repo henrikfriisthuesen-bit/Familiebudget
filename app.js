@@ -1466,7 +1466,9 @@ function primoCard(b, m){
   const recTxt = !p.hasPrev ? '' : p.prevRec ? ` · <span class="st-good">✓ ${esc(pn)} er afstemt</span>` : ` · <span class="st-warn">${esc(pn)} er ikke afstemt</span>`;
   const warn = p.pDiff != null && Math.abs(p.pDiff) > REC_ROUND
     ? `<p class="st-warn" style="margin:8px 0 0;font-size:13px">⚠ Banken stod på ${kr(p.pBank)} ultimo ${esc(pn)} – ${kr(Math.abs(p.pDiff))} ${p.pDiff > 0 ? 'mere' : 'mindre'} end saldo primo. Afstem ${esc(pn)} først, så ${MONL[m]} starter rigtigt.</p>` : '';
-  return `<div class="card primo"><div class="primo-l"><span class="muted">Saldo primo ${MONL[m]} ${esc(S.year)}</span><b class="num">${kr(p.val)}</b><small class="muted">${esc(p.src)}${recTxt}</small></div>${warn}</div>`;
+  const ok = p.pDiff != null && Math.abs(p.pDiff) <= REC_ROUND ? `<p class="st-good" style="margin:8px 0 0;font-size:13px">✓ Banken stod på ${kr(p.pBank)} ultimo ${esc(pn)} – det passer med saldo primo.</p>` : '';
+  const ask = p.hasPrev ? `<label class="field" style="margin:10px 0 0;max-width:280px">Saldo i banken ultimo ${esc(pn)}<input class="inp num" inputmode="decimal" data-pbank="${m}" value="${p.pBank == null ? '' : fmt(p.pBank)}" placeholder="tjek i netbanken"></label>` : '';
+  return `<div class="card primo"><div class="primo-l"><span class="muted">Saldo primo ${MONL[m]} ${esc(S.year)}</span><b class="num">${kr(p.val)}</b><small class="muted">${esc(p.src)}${recTxt}</small></div>${ask}${warn}${ok}</div>`;
 }
 /* ---------- HJÆLP NÅR SALDOEN IKKE STEMMER ---------- */
 const REC_ROUND = 2;   // op til ±2 kr er afrunding og bogføres som regulering
@@ -1841,6 +1843,26 @@ async function importShots(files){
   if (!all.length){ closeModal(); toast('Fandt ingen beløb i billedet – prøv et skarpere skærmbillede'); return; }
   shotsToStatement(all);
 }
+/* faktisk beløb ≠ budget på en fast post: skal de kommende måneder med samme budgetbeløb også rettes? */
+const futSeen = new Set();
+function offerFuture(b, m, only){
+  const list = [];
+  b.categories.forEach(c => c.lines.forEach(l => { if (only && !only.has(l.id)) return; const p = planOf(l, m), v = +l.amounts[m] || 0; if (!p || !v || p === v) return;
+    const key = `${b.year}|${m}|${l.id}|${v}`; if (futSeen.has(key)) return;
+    const ms = []; for (let k = m + 1; k < 12; k++) if (!isRec(b, k) && (+l.amounts[k] || 0) === p) ms.push(k);
+    if (ms.length) list.push({c, l, p, v, ms, key}); }));
+  if (!list.length) return false;
+  openModal(`<h2>Nye priser?</h2><p class="muted" style="margin:0 0 10px;font-size:13px">Disse poster blev trukket med et andet beløb end budgetteret i ${MONL[m]}. Sæt hak ved dem, hvor de kommende betalinger også får den nye pris. Variable poster (fx benzin) skal normalt ikke rettes.</p>
+    ${list.map((x, i) => `<label class="chk" style="align-items:flex-start"><input type="checkbox" data-fut="${i}" ${Math.abs(x.v - x.p) / x.p <= .1 ? 'checked' : ''}><span><b>${esc(x.l.name)}</b>: ${fmt(x.p)} → ${fmt(x.v)} kr <span class="muted">(${x.ms.length} kommende betaling${x.ms.length > 1 ? 'er' : ''}: ${x.ms.map(k => MON[k]).join(', ')})</span></span></label>`).join('')}
+    <div class="acts"><span class="sp"></span><button class="btn" data-act="futNo">Nej tak</button><button class="btn primary" data-act="futGo">Ret valgte</button></div>`, sheet => {
+    MODAL_ACTS = {
+      futNo(){ list.forEach(x => futSeen.add(x.key)); closeModal(); },
+      futGo(){ let n = 0, lines = 0; list.forEach((x, i) => { futSeen.add(x.key); const cb = sheet.querySelector(`[data-fut="${i}"]`); if (!cb || !cb.checked) return; lines++; x.ms.forEach(k => { x.l.amounts[k] = x.v; n++; }); });
+        closeModal(); if (n){ saveYear(); render(); toast(`${lines} post${lines > 1 ? 'er' : ''} rettet i ${n} kommende måned${n > 1 ? 'er' : ''}`); } }
+    };
+  });
+  return true;
+}
 function shotsToStatement(all){
   const b = B(), tx = all.map((r, k) => Object.assign(r, {k, amt: Math.round(r.amt * 100) / 100}));
   const yr = tx.filter(t => t.d.y === +b.year); if (!yr.length){ toast(`Ingen linjer fra ${b.year} i billedet`); return; }
@@ -1910,6 +1932,7 @@ function statementModal(tx, m, ms, ed){
       if ($('#stMark').checked){ b.rec = b.rec || Array(12).fill(false); b.rec[m] = true; const d = new Date(); b.reconciled = d.getDate() + '. ' + MONL[d.getMonth()] + ' ' + d.getFullYear(); }
       saveYear(); S.recMonth = m; closeModal(); S.tab = 'afstem'; history.replaceState(null, '', '#afstem'); render();
       toast(`${changed} post${changed !== 1 ? 'er' : ''} opdateret${created ? `, ${created} ny${created > 1 ? 'e' : ''}` : ''} ✓`);
+      setTimeout(() => offerFuture(b, m, touched), 400);
     } };
   }, true);
 }
@@ -3637,6 +3660,8 @@ document.addEventListener('change', e => {
   if (t.id === 'backupIn' && t.files[0]){ importBackup(t.files[0]); t.value = ''; }
   if (t.id === 'csvIn' && t.files[0]){ importStatement(t.files[0]); t.value = ''; }
   if (t.id === 'shotIn' && t.files.length){ importShots([...t.files]); t.value = ''; }
+  if (t.dataset.pbank != null){ const m = +t.dataset.pbank, y = m === 0 ? String(+S.year - 1) : S.year, pb = S.years[y], pm = m === 0 ? 11 : m - 1, v = parseAmtDk(t.value);
+    if (pb){ pb.bank = pb.bank || {}; if (t.value.trim() === '') delete pb.bank[pm]; else if (isFinite(v)) pb.bank[pm] = whole(v); saveYear(y); render(); } }
   if (t.dataset && t.dataset.docup && t.files[0]){ uploadDoc(t.dataset.docup, t.files[0], t.dataset.who || ''); t.value = ''; }
   if (t.dataset.im !== undefined){ const lid = t.dataset.im; const m = S.ins.lines[lid] || (S.ins.lines[lid] = {}); m[t.dataset.k] = t.value; saveIns(); }
 });
@@ -4431,7 +4456,7 @@ const ACTS = {
   async bankCopy(){ const txt = bankBriefText(bankBrief()); try { await navigator.clipboard.writeText(txt); toast('Oplægget er kopieret ✓'); } catch (e){ toast('Kunne ikke kopiere'); } },
   bankMet(){ S.hh.bankMeet = todayStr(); saveHH(); render(); toast('Noteret – appen minder jer om et nyt møde, når der er grund til det'); },
   recMark(){ const b = B(), m = curRecMonth(b);
-    { const bank = b.bank && b.bank[m]; if (bank != null){ const d0 = whole(bank - calc(b).end[m]); if (d0 && Math.abs(d0) <= REC_ROUND){ bookReg(b, m, d0); toast(`Afrunding på ${kr(d0)} er bogført som regulering`); } } } b.rec = b.rec || Array(12).fill(false); b.rec[m] = true; const d = new Date(); b.reconciled = d.getDate() + '. ' + MONL[d.getMonth()] + ' ' + d.getFullYear(); saveYear(); S.recMonth = Math.min(11, m + 1); render(); window.scrollTo(0, 0); toast(MONL[m][0].toUpperCase() + MONL[m].slice(1) + ' er afstemt ✓'); },
+    { const bank = b.bank && b.bank[m]; if (bank != null){ const d0 = whole(bank - calc(b).end[m]); if (d0 && Math.abs(d0) <= REC_ROUND){ bookReg(b, m, d0); toast(`Afrunding på ${kr(d0)} er bogført som regulering`); } } } b.rec = b.rec || Array(12).fill(false); b.rec[m] = true; const d = new Date(); b.reconciled = d.getDate() + '. ' + MONL[d.getMonth()] + ' ' + d.getFullYear(); saveYear(); S.recMonth = Math.min(11, m + 1); render(); window.scrollTo(0, 0); setTimeout(() => offerFuture(b, m), 400); toast(MONL[m][0].toUpperCase() + MONL[m].slice(1) + ' er afstemt ✓'); },
   recOpen(){ const b = B(), m = curRecMonth(b); if (b.rec) b.rec[m] = false; saveYear(); render(); },
   recRest(t){ const b = B(), l = findLine(t.dataset.c, t.dataset.l), m = +t.dataset.m; if (!l) return; const v = +l.amounts[m] || 0; let n = 0;
     for (let k = m + 1; k < 12; k++) if (!isRec(b, k) && (+l.amounts[k] || 0) !== 0 && l.amounts[k] !== v){ l.amounts[k] = v; n++; }

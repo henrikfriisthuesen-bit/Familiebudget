@@ -862,8 +862,15 @@ function riseCard(b){
 function applyPrice(f){
   const Y = +f.year, from = Math.min(12, Math.max(1, +f.from || 1));
   const tryYear = (yy, fn) => { const bb = S.years[String(yy)]; if (!bb) return null; const hit = findLineIn(bb, f.lineId) || (f.lineName ? allLines(bb).find(x => norm(x.l.name) === norm(f.lineName)) : null); return hit ? fn(bb, hit) : null; };
+  if (f.kind === 'months' && Array.isArray(f.vals)) // et beløb pr. måned (fx el efter sidste års forbrug)
+    return tryYear(Y, (bb, hit) => { let n = 0; for (let m = from - 1; m < 12; m++){ if (isRec(bb, m) || f.vals[m] == null) continue; const nv = whole(f.vals[m]); if ((+hit.l.amounts[m] || 0) !== nv){ hit.l.amounts[m] = nv; n++; } }
+      saveYear(String(Y)); return n ? `${hit.l.name}: nye månedsbeløb i ${Y} (${n} mdr.)` : `${hit.l.name}: passede allerede`; });
+  if (S.years[String(Y)]){ const r = tryYear(Y, () => true); if (r) return applyAmt(f, Y, from, tryYear); } // året findes: ret det direkte
   const nextRes = tryYear(Y - 1, (bb, hit) => { hit.l.next = f.kind === 'pct' ? {year: Y, kind: 'pct', val: +f.val, from} : {year: Y, kind: 'amt', val: +f.val, from}; saveYear(String(Y - 1)); return `${hit.l.name}: ${knownLabel(hit.l.next).replace('Kendt ændring: ', '')} i ${Y}`; });
   if (nextRes) return nextRes;
+  return applyAmt(f, Y, from, tryYear);
+}
+function applyAmt(f, Y, from, tryYear){
   return tryYear(Y, (bb, hit) => { const sc = detectSchedule(hit.l.amounts); let n = 0;
     for (let m = from - 1; m < 12; m++){ if (isRec(bb, m)) continue; if (sc.f === 1 || +hit.l.amounts[m]){ const old = +hit.l.amounts[m] || 0, nv = f.kind === 'pct' ? Math.round((old || sc.amt) * (1 + f.val / 100)) : +f.val; if (old !== nv){ hit.l.amounts[m] = nv; n++; } } }
     saveYear(String(Y)); return n ? `${hit.l.name}: ${f.kind === 'pct' ? '+' + f.val + ' %' : fmt(f.val) + ' kr'} fra ${MONL[from - 1]} ${Y} (${n} mdr.)` : null; });
@@ -871,8 +878,8 @@ function applyPrice(f){
 const openFinds = () => Object.entries((S.finds || {}).items || {}).filter(([, f]) => !f.status || f.status === 'ny');
 function findsModal(){
   const list = openFinds(); if (!list.length){ toast('Ingen nye prisændringer'); return; }
-  openModal(`<h2>Prisændringer fundet i jeres mails</h2><p class="muted" style="margin:0 0 10px">Claude har fundet disse i Gmail. Godkendte ændringer lægges ind i budgettet${S.years[String(new Date().getFullYear() + 1)] ? '' : ' og bruges, når næste års budget laves'}.</p>
-    ${list.map(([id, f]) => `<div class="idea" style="padding:10px 0;display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap"><div style="flex:1;min-width:240px"><b>${esc(f.lineName || f.lineId)}</b>: ${f.kind === 'pct' ? '+' + String(f.val).replace('.', ',') + ' %' : fmt(f.val) + ' kr pr. betaling'} fra ${MONL[(+f.from || 1) - 1]} ${f.year}${f.old ? ` <span class="muted">(før ${fmt(f.old)} kr)</span>` : ''}
+  openModal(`<h2>Forslag til budgettet</h2><p class="muted" style="margin:0 0 10px">Claude har fundet disse i jeres mails, bankens betalinger eller ved gennemgang af budgettet. Intet ændres, før I godkender. Godkendte ændringer lægges ind i budgettet${S.years[String(new Date().getFullYear() + 1)] ? '' : ' og bruges, når næste års budget laves'}.</p>
+    ${list.map(([id, f]) => `<div class="idea" style="padding:10px 0;display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap"><div style="flex:1;min-width:240px"><b>${esc(f.lineName || f.lineId)}</b>: ${f.kind === 'months' ? `${f.vals.map((v, i) => `${MON[i]} ${fmt(v)}`).join(' · ')} kr` : f.kind === 'pct' ? '+' + String(f.val).replace('.', ',') + ' %' : fmt(f.val) + ' kr pr. betaling'}${f.kind === 'months' ? ` i ${f.year}` : ` fra ${MONL[(+f.from || 1) - 1]} ${f.year}`}${f.old ? ` <span class="muted">(før ${fmt(f.old)} kr)</span>` : ''}
       <div class="muted" style="font-size:12.5px">${esc(f.source || '')}${f.date ? ' · ' + esc(f.date) : ''}${f.note ? ' · ' + esc(f.note) : ''}</div></div>
       <span style="display:flex;gap:6px"><button class="btn small primary" data-act="fdOk" data-id="${esc(id)}">Godkend</button><button class="btn small ghost" data-act="fdNo" data-id="${esc(id)}">Ignorér</button></span></div>`).join('')}
     <div class="acts"><span class="sp"></span><button class="btn" data-act="close">Luk</button><button class="btn primary" data-act="fdAll">Godkend alle</button></div>`, () => {
@@ -1703,7 +1710,7 @@ function readStatement(text){
 const TX_STOP = new Set(['mobilepay', 'betalingsservice', 'overforsel', 'overfoersel', 'overf', 'fra', 'til', 'kort', 'dankort', 'visa', 'nota', 'den', 'og', 'aps', 'a/s', 'dk', 'bs', 'pbs', 'mastercard', 'nets', 'konto', 'kontonr', 'betaling', 'faktura', 'abonnement', 'abonn', 'for', 'fors', 'forsi', 'forsik', 'forsikr', 'forsikri', 'forsikrin', 'forsikring', 'forsikringer', 'planlagt']);
 const txToks = s => norm(s).split(/[^a-z0-9]+/).filter(w => w.length >= 3 && !/^\d+$/.test(w) && !TX_STOP.has(w));
 const txKey = s => txToks(s).slice(0, 2).join(' ');
-const TX_SYN = {faglige: 'kasse', sygeforsikrin: 'sygsikring', sygeforsikring: 'sygsikring', sygeforsikr: 'sygsikring', somm: 'ferie', sommer: 'ferie', sommerferie: 'ferie', vinterferie: 'ferie', eftersk: 'efterskole', hush: 'husholdning', budgetkonto: 'overfoert'};
+const TX_SYN = {faglige: 'kasse', sundheds: 'kasse', sundhedsf: 'kasse', sygeforsikrin: 'sygsikring', sygeforsikring: 'sygsikring', sygeforsikr: 'sygsikring', somm: 'ferie', sommer: 'ferie', sommerferie: 'ferie', vinterferie: 'ferie', eftersk: 'efterskole', hush: 'husholdning', budgetkonto: 'overfoert'};
 /* alle budgetposter med point for hvor godt de passer til en bevægelse (tekst, selskab, husket valg, beløb) */
 function rankLines(tx, b, m){
   const L = allLines(b), rule = ruleIds(tx.text), tt0 = txToks(tx.text), cand = new Map();

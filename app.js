@@ -1873,10 +1873,13 @@ function offerFuture(b, m, only){
   b.categories.forEach(c => c.lines.forEach(l => { if (only && !only.has(l.id)) return; const p = planOf(l, m), v = +l.amounts[m] || 0; if (!p || !v || p === v) return;
     const key = `${b.year}|${m}|${l.id}|${v}`; if (futSeen.has(key)) return;
     const ms = []; for (let k = m + 1; k < 12; k++) if (!isRec(b, k) && (+l.amounts[k] || 0) === p) ms.push(k);
-    if (ms.length) list.push({c, l, p, v, ms, key}); }));
+    // samme ekstra i samme måned sidste år (fx årlig afgift på hus/indbo i januar) = engangsbeløb, ikke en ny pris
+    const py = S.years[String(+b.year - 1)], ph = py && (findLineIn(py, l.id) || allLines(py).find(x => norm(x.l.name) === norm(l.name)));
+    const pe = ph && m < 11 ? (+ph.l.amounts[m] || 0) - (+ph.l.amounts[m + 1] || 0) : 0, once = pe > 0 && v > p && Math.abs(pe - (v - p)) <= Math.max(10, .3 * (v - p));
+    if (ms.length) list.push({c, l, p, v, ms, key, once, pe}); }));
   if (!list.length) return false;
   openModal(`<h2>Nye priser?</h2><p class="muted" style="margin:0 0 10px;font-size:13px">Disse poster blev trukket med et andet beløb end budgetteret i ${MONL[m]}. Sæt hak ved dem, hvor de kommende betalinger også får den nye pris. Variable poster (fx benzin) skal normalt ikke rettes.</p>
-    ${list.map((x, i) => `<label class="chk" style="align-items:flex-start"><input type="checkbox" data-fut="${i}" ${Math.abs(x.v - x.p) / x.p <= .1 ? 'checked' : ''}><span><b>${esc(x.l.name)}</b>: ${fmt(x.p)} → ${fmt(x.v)} kr <span class="muted">(${x.ms.length} kommende betaling${x.ms.length > 1 ? 'er' : ''}: ${x.ms.map(k => MON[k]).join(', ')})</span></span></label>`).join('')}
+    ${list.map((x, i) => `<label class="chk" style="align-items:flex-start"><input type="checkbox" data-fut="${i}" ${!x.once && Math.abs(x.v - x.p) / x.p <= .1 ? 'checked' : ''}><span><b>${esc(x.l.name)}</b>: ${fmt(x.p)} → ${fmt(x.v)} kr <span class="muted">(${x.ms.length} kommende betaling${x.ms.length > 1 ? 'er' : ''}: ${x.ms.map(k => MON[k]).join(', ')})</span>${x.once ? `<br><span class="muted" style="font-size:12.5px">⚠ Også +${fmt(x.pe)} kr i ${MONL[m]} ${+b.year - 1} – sandsynligvis en årlig afgift eller et gebyr, ikke en ny pris</span>` : ''}</span></label>`).join('')}
     <div class="acts"><span class="sp"></span><button class="btn" data-act="futNo">Nej tak</button><button class="btn primary" data-act="futGo">Ret valgte</button></div>`, sheet => {
     MODAL_ACTS = {
       futNo(){ list.forEach(x => futSeen.add(x.key)); closeModal(); },

@@ -1845,7 +1845,10 @@ function statementModal(tx, m, ms, ed){
   const b = B(); const asc = tx.length > 1 && (tx[0].d.y * 400 + tx[0].d.m * 32 + tx[0].d.d) <= (tx[tx.length - 1].d.y * 400 + tx[tx.length - 1].d.m * 32 + tx[tx.length - 1].d.d);
   let rows = tx.filter(t => t.d.y === +b.year && t.d.m === m);
   let fresh = false; rows.forEach(t => { if (t.sel === undefined){ t.rank = rankLines(t, b, m); t.sel = t.rank.length ? t.rank[0].id : ''; t.auto = true; fresh = true; } });
-  if (fresh) spreadSuggestions(rows, b, m);
+  if (fresh){ // samme banktekst til flere poster (fx Andel Energi: el og opladning): fordel efter beløbsrækkefølgen fra sidst
+    const ord = S.rules.order || {}, byKey = {}; rows.forEach(t => { if (t.auto && !t.del){ const k = txKey(t.text); if (ord[k]) (byKey[k] = byKey[k] || []).push(t); } });
+    for (const [k, g] of Object.entries(byKey)) if (g.length === ord[k].length && ord[k].every(id => findLineIn(b, id))){ g.sort((x, y) => Math.abs(y.amt) - Math.abs(x.amt)).forEach((t, i) => { t.sel = ord[k][i]; t.rank = [{id: ord[k][i], sc: 40, rule: true}].concat(t.rank || []); }); }
+    spreadSuggestions(rows, b, m); }
   const opts = sel => `<option value="" ${!sel ? 'selected' : ''}>— Vælg post —</option><option value="__ign" ${sel === '__ign' ? 'selected' : ''}>Ignorér (fx overførsel mellem egne konti)</option><option value="__new" ${sel === '__new' ? 'selected' : ''}>+ Opret ny post</option>${b.categories.map(c => `<optgroup label="${esc(c.name)}">${c.lines.map(l => `<option value="${l.id}" ${sel === l.id ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</optgroup>`).join('')}`;
   const saldoRow = (() => { const s = rows.filter(t => isFinite(t.saldo)); if (!s.length) return null; const sorted = s.slice().sort((a, b2) => (a.d.d - b2.d.d) || (asc ? a.k - b2.k : b2.k - a.k)); return sorted[sorted.length - 1].saldo; })();
   openModal(`<h2>Kontoudtog – ${MONL[m]} ${esc(S.year)}</h2>
@@ -1892,7 +1895,10 @@ function statementModal(tx, m, ms, ed){
       if ($('#stZero').checked) b.categories.forEach(c => c.lines.forEach(l => { if (!touched.has(l.id) && (+l.amounts[m] || 0) !== 0 && !rows.some(t => t.sel === l.id)){ keepPlan(l, m); l.amounts[m] = 0; changed++; } }));
       const newAmt = Object.assign({}, S.rules.amt || {});
       rows.forEach(t => { if (t.sel && t.sel[0] !== '_'){ const k = txKey(t.text); if (k){ const arr = newRules[k] || []; if (!arr.includes(t.sel)) newRules[k] = arr.concat(t.sel); } if (txToks(t.text)[0]) newAmt[amtKey(t)] = t.sel; } });
-      S.rules = Object.assign({}, S.rules, {map: newRules, amt: newAmt}); saveRules();
+      const newOrd = Object.assign({}, S.rules.order || {}), kg = {};
+      rows.forEach(t => { if (!t.del && t.sel && t.sel[0] !== '_'){ const k = txKey(t.text); if (k) (kg[k] = kg[k] || []).push(t); } });
+      for (const [k, g] of Object.entries(kg)){ if (g.length > 1 && new Set(g.map(t => t.sel)).size > 1) newOrd[k] = g.slice().sort((x, y) => Math.abs(y.amt) - Math.abs(x.amt)).map(t => t.sel); else if (g.length > 1) delete newOrd[k]; }
+      S.rules = Object.assign({}, S.rules, {map: newRules, amt: newAmt, order: newOrd}); saveRules();
       const sEl = $('#stSaldo'); if (sEl && sEl.checked && saldoRow != null){ b.bank = b.bank || {}; b.bank[m] = whole(saldoRow); }
       if ($('#stMark').checked){ b.rec = b.rec || Array(12).fill(false); b.rec[m] = true; const d = new Date(); b.reconciled = d.getDate() + '. ' + MONL[d.getMonth()] + ' ' + d.getFullYear(); }
       saveYear(); S.recMonth = m; closeModal(); S.tab = 'afstem'; history.replaceState(null, '', '#afstem'); render();

@@ -1700,15 +1700,16 @@ function readStatement(text){
   if (!tx.length) throw new Error('Ingen bevægelser fundet');
   return tx;
 }
-const TX_STOP = new Set(['mobilepay', 'betalingsservice', 'overforsel', 'overfoersel', 'overf', 'fra', 'til', 'kort', 'dankort', 'visa', 'nota', 'den', 'og', 'aps', 'a/s', 'dk', 'bs', 'pbs', 'mastercard', 'nets', 'konto', 'kontonr', 'betaling', 'faktura', 'abonnement', 'abonn']);
+const TX_STOP = new Set(['mobilepay', 'betalingsservice', 'overforsel', 'overfoersel', 'overf', 'fra', 'til', 'kort', 'dankort', 'visa', 'nota', 'den', 'og', 'aps', 'a/s', 'dk', 'bs', 'pbs', 'mastercard', 'nets', 'konto', 'kontonr', 'betaling', 'faktura', 'abonnement', 'abonn', 'for', 'fors', 'forsi', 'forsik', 'forsikr', 'forsikri', 'forsikrin', 'forsikring', 'forsikringer', 'planlagt']);
 const txToks = s => norm(s).split(/[^a-z0-9]+/).filter(w => w.length >= 3 && !/^\d+$/.test(w) && !TX_STOP.has(w));
 const txKey = s => txToks(s).slice(0, 2).join(' ');
-const TX_SYN = {somm: 'ferie', sommer: 'ferie', sommerferie: 'ferie', vinterferie: 'ferie', eftersk: 'efterskole', hush: 'husholdning', budgetkonto: 'overfoert'};
+const TX_SYN = {faglige: 'kasse', sygeforsikrin: 'sygsikring', sygeforsikring: 'sygsikring', sygeforsikr: 'sygsikring', somm: 'ferie', sommer: 'ferie', sommerferie: 'ferie', vinterferie: 'ferie', eftersk: 'efterskole', hush: 'husholdning', budgetkonto: 'overfoert'};
 /* alle budgetposter med point for hvor godt de passer til en bevægelse (tekst, selskab, husket valg, beløb) */
 function rankLines(tx, b, m){
-  const L = allLines(b), rule = (S.rules.map || {})[txKey(tx.text)] || [], tt0 = txToks(tx.text), cand = new Map();
+  const L = allLines(b), rule = ruleIds(tx.text), tt0 = txToks(tx.text), cand = new Map();
   const tt = tt0.concat(tt0.map(x => TX_SYN[x]).filter(Boolean));
   rule.forEach(id => cand.set(id, 20));
+  const am = (S.rules.amt || {})[amtKey(tx)]; if (am) cand.set(am, 34); // samme tekst og samme beløb som sidst
   for (const {l} of L){ const lt = txToks(l.name + ' ' + ((S.ins.lines || {})[l.id] || {}).provider);
     const hit = tt.filter(x => lt.some(w => x === w || (w.length >= 4 && x.length >= 4 && (x.startsWith(w) || w.startsWith(x) || (x.length >= 5 && w.includes(x)))))).length; if (hit) cand.set(l.id, (cand.get(l.id) || 0) + hit * 3); }
   const out = [];
@@ -1718,6 +1719,11 @@ function rankLines(tx, b, m){
   if (!out.length){ const ms = L.filter(({l, c}) => (tx.amt > 0) === (c.type === 'income') && planOf(l, m) > 0 && Math.abs(planOf(l, m) - Math.abs(tx.amt)) < 0.5); if (ms.length === 1) out.push({id: ms[0].l.id, sc: 1}); }
   return out;
 }
+/* husket valg: banken afkorter teksten forskelligt (GJENSIDIGE FO… / FOR… / FORS…), så nøgler med samme begyndelse slås sammen */
+function ruleIds(text){ const k = txKey(text), f = k.split(' ')[0], map = S.rules.map || {}, out = new Set(); if (!k) return [];
+  for (const [rk, ids] of Object.entries(map)) if (rk === k || (rk.split(' ')[0] === f && (rk.startsWith(k) || k.startsWith(rk)))) ids.forEach(id => out.add(id));
+  return [...out]; }
+const amtKey = tx => (txToks(tx.text)[0] || '') + '|' + Math.round(Math.abs(tx.amt));
 function suggestLine(tx, b, m){ const r = rankLines(tx, b, m); return r.length ? r[0].id : null; }
 /* undgå at flere bevægelser automatisk hober sig op på samme post, når de ikke kan være der inden for budgettet */
 function spreadSuggestions(rows, b, m){
@@ -1898,8 +1904,9 @@ function statementModal(tx, m, ms){
         if ((+hit.l.amounts[m] || 0) !== v){ keepPlan(hit.l, m); hit.l.amounts[m] = v; changed++; }
       }
       if ($('#stZero').checked) b.categories.forEach(c => c.lines.forEach(l => { if (!touched.has(l.id) && (+l.amounts[m] || 0) !== 0 && !rows.some(t => t.sel === l.id)){ keepPlan(l, m); l.amounts[m] = 0; changed++; } }));
-      rows.forEach(t => { if (t.sel && t.sel[0] !== '_'){ const k = txKey(t.text); if (k){ const arr = newRules[k] || []; if (!arr.includes(t.sel)) newRules[k] = arr.concat(t.sel); } } });
-      S.rules = {map: newRules}; saveRules();
+      const newAmt = Object.assign({}, S.rules.amt || {});
+      rows.forEach(t => { if (t.sel && t.sel[0] !== '_'){ const k = txKey(t.text); if (k){ const arr = newRules[k] || []; if (!arr.includes(t.sel)) newRules[k] = arr.concat(t.sel); } if (txToks(t.text)[0]) newAmt[amtKey(t)] = t.sel; } });
+      S.rules = Object.assign({}, S.rules, {map: newRules, amt: newAmt}); saveRules();
       const sEl = $('#stSaldo'); if (sEl && sEl.checked && saldoRow != null){ b.bank = b.bank || {}; b.bank[m] = whole(saldoRow); }
       if ($('#stMark').checked){ b.rec = b.rec || Array(12).fill(false); b.rec[m] = true; const d = new Date(); b.reconciled = d.getDate() + '. ' + MONL[d.getMonth()] + ' ' + d.getFullYear(); }
       saveYear(); S.recMonth = m; closeModal(); S.tab = 'afstem'; history.replaceState(null, '', '#afstem'); render();

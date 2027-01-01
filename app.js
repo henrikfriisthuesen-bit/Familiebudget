@@ -1832,38 +1832,16 @@ async function importShots(files){
   all.forEach(t => { if (!t.d) t.d = {y: +b.year, m: m0, d: 1}; });
   if (window.__shotKeep){ all = window.__shotKeep.concat(all.filter(t => !window.__shotKeep.some(k => k.text === t.text && k.amt === t.amt && k.d.m === t.d.m && k.d.d === t.d.d))); window.__shotKeep = null; }
   if (!all.length){ closeModal(); toast('Fandt ingen beløb i billedet – prøv et skarpere skærmbillede'); return; }
-  shotReview(all);
+  shotsToStatement(all);
 }
-function shotReview(rows){
-  const b = B(), planned = rows.filter(r => r.planned).length;
-  const row = (r, i) => `<div class="srw ${r.amt > 0 ? 'inc' : ''}" data-sr="${i}"><input class="inp srt" data-sf="text" value="${esc(r.text)}" placeholder="Tekst" aria-label="Tekst">
-    <input class="inp" data-sf="d" value="${r.d.d}/${r.d.m + 1}" aria-label="Dato"><button class="btn small srs" data-act="srSign" data-i="${i}" title="Skift mellem ind og ud" aria-label="${r.amt < 0 ? 'Udgift – tryk for indtægt' : 'Indtægt – tryk for udgift'}">${r.amt < 0 ? '−' : '+'}</button><input class="inp num" data-sf="amt" inputmode="decimal" value="${dec2(Math.abs(r.amt))}" aria-label="Beløb"><button class="btn ghost small" data-act="srDel" data-i="${i}" aria-label="Fjern linje">✕</button></div>`;
-  const draw = () => { const tb = $('#srBody'); if (tb) tb.innerHTML = rows.map((r, i) => r.del ? '' : row(r, i)).join(''); const n = rows.filter(r => !r.del); const inc = n.filter(r => r.amt > 0).reduce((t, r) => t + r.amt, 0), ex = n.filter(r => r.amt < 0).reduce((t, r) => t - r.amt, 0); const s = $('#srSum'); if (s) s.innerHTML = `${n.length} linjer · ind <b class="st-good">${dec2(inc)}</b> · ud <b>${dec2(ex)}</b>`; };
-  openModal(`<h2>Tjek det aflæste</h2><p class="muted" style="margin:0 0 8px;font-size:13px">Ret tekst, beløb eller fortegn hvis noget er læst forkert (grønne beløb i banken tælles som indtægt). Næste trin fordeler linjerne på budgetposterne.${planned ? ` ${planned} linjer er <b>planlagte</b> betalinger – de er ikke gået igennem endnu.` : ''}</p>
-    <div id="srBody" class="srl"></div>
-    <p id="srSum" style="margin:8px 0;font-size:13.5px"></p>
-    <div class="acts"><button class="btn small" data-act="srAdd">+ Tilføj linje</button><button class="btn small" data-act="shot">📷 Flere billeder</button><span class="sp"></span><button class="btn" data-act="close">Annuller</button><button class="btn primary" data-act="srGo">Fortsæt</button></div>`, sheet => {
-    draw();
-    sheet.addEventListener('input', e => { const t = e.target, tr = t.closest('[data-sr]'); if (!tr) return; const r = rows[+tr.dataset.sr];
-      if (t.dataset.sf === 'text') r.text = t.value;
-      if (t.dataset.sf === 'amt'){ const v = parseAmtDk(t.value); if (isFinite(v)) r.amt = Math.abs(v) * (r.amt < 0 ? -1 : 1); }
-      if (t.dataset.sf === 'd'){ const mm = t.value.match(/(\d{1,2})\D+(\d{1,2})/); if (mm && +mm[2] >= 1 && +mm[2] <= 12) r.d = {y: r.d.y, m: +mm[2] - 1, d: +mm[1]}; }
-    });
-    sheet.addEventListener('change', e => { if (e.target.dataset.sf) draw(); });
-    MODAL_ACTS = {
-      srSign(t){ const r = rows[+t.dataset.i]; r.amt = -r.amt; draw(); },
-      srDel(t){ rows[+t.dataset.i].del = true; draw(); },
-      srAdd(){ rows.push({text: '', amt: -0, d: {y: +b.year, m: curRecMonth(b), d: 1}, saldo: NaN}); draw(); const ins = document.querySelectorAll('#srBody [data-sf=text]'); ins.length && ins[ins.length - 1].focus(); },
-      shot(){ const keep = rows.filter(r => !r.del); closeModal(); window.__shotKeep = keep; $('#shotIn').click(); },
-      srGo(){ const tx = rows.filter(r => !r.del && r.amt && r.text.trim()).map((r, k) => ({k, d: r.d, amt: Math.round(r.amt * 100) / 100, text: r.text.trim(), saldo: r.saldo}));
-        const yr = tx.filter(t => t.d.y === +b.year); if (!yr.length){ toast(`Ingen linjer fra ${b.year}`); return; }
-        const cnt = {}; yr.forEach(t => { cnt[t.d.m] = (cnt[t.d.m] || 0) + 1; }); const ms = Object.keys(cnt).map(Number).sort((x, y) => x - y);
-        const m = ms.includes(curRecMonth(b)) ? curRecMonth(b) : ms.reduce((x, y) => cnt[y] > cnt[x] ? y : x, ms[0]);
-        closeModal(); statementModal(tx, m, ms); }
-    };
-  }, true);
+function shotsToStatement(all){
+  const b = B(), tx = all.map((r, k) => Object.assign(r, {k, amt: Math.round(r.amt * 100) / 100}));
+  const yr = tx.filter(t => t.d.y === +b.year); if (!yr.length){ toast(`Ingen linjer fra ${b.year} i billedet`); return; }
+  const cnt = {}; yr.forEach(t => { if (!t.del) cnt[t.d.m] = (cnt[t.d.m] || 0) + 1; }); const ms = Object.keys(cnt).map(Number).sort((x, y) => x - y);
+  const m = ms.includes(curRecMonth(b)) ? curRecMonth(b) : ms.reduce((x, y) => cnt[y] > cnt[x] ? y : x, ms[0]);
+  closeModal(); statementModal(tx, m, ms, true);
 }
-function statementModal(tx, m, ms){
+function statementModal(tx, m, ms, ed){
   const b = B(); const asc = tx.length > 1 && (tx[0].d.y * 400 + tx[0].d.m * 32 + tx[0].d.d) <= (tx[tx.length - 1].d.y * 400 + tx[tx.length - 1].d.m * 32 + tx[tx.length - 1].d.d);
   let rows = tx.filter(t => t.d.y === +b.year && t.d.m === m);
   let fresh = false; rows.forEach(t => { if (t.sel === undefined){ t.rank = rankLines(t, b, m); t.sel = t.rank.length ? t.rank[0].id : ''; t.auto = true; fresh = true; } });
@@ -1872,28 +1850,36 @@ function statementModal(tx, m, ms){
   const saldoRow = (() => { const s = rows.filter(t => isFinite(t.saldo)); if (!s.length) return null; const sorted = s.slice().sort((a, b2) => (a.d.d - b2.d.d) || (asc ? a.k - b2.k : b2.k - a.k)); return sorted[sorted.length - 1].saldo; })();
   openModal(`<h2>Kontoudtog – ${MONL[m]} ${esc(S.year)}</h2>
     <div class="inline" style="margin:4px 0 10px"><label class="field" style="max-width:180px">Måned<select class="inp" id="stM">${ms.map(x => `<option value="${x}" ${x === m ? 'selected' : ''}>${MONL[x]}</option>`).join('')}</select></label>
-    <p class="muted" style="margin:0;flex:1;font-size:13px">${rows.length} bevægelser. Appen har foreslået en post til hver bevægelse ud fra tekst, selskab og beløb. Ret dem, der er forkerte – valgene huskes til næste gang.</p></div>
-    <div class="tscroll" style="max-height:52vh;overflow:auto"><table class="tx"><thead><tr><th class="hide-s">Dato</th><th>Tekst</th><th style="text-align:right">Beløb</th><th>Post</th></tr></thead><tbody>
+    <p class="muted" style="margin:0;font-size:13px;flex:1 1 ${ed ? '100%' : '0'}">${ed ? `${rows.filter(t => !t.del).length} bevægelser læst fra skærmbilledet. <b>Vælg posten i listen</b> – appen har foreslået de fleste ud fra tekst, selskab og beløb. Ret kun beløb eller +/−, hvis noget er læst forkert.${rows.some(t => t.planned && !t.del) ? ' Nogle er <b>planlagte</b> betalinger, der ikke er gået igennem endnu.' : ''}` : `${rows.length} bevægelser. Appen har foreslået en post til hver bevægelse ud fra tekst, selskab og beløb. Ret dem, der er forkerte – valgene huskes til næste gang.`}</p></div>
+    ${ed ? `<div class="srl">${rows.map((t, i) => t.del ? '' : `<div class="stc ${!t.sel ? 'unset' : t.sel === '__ign' ? 'ign' : ''}" data-txr="${i}"><div class="stt"><b>${esc(t.text)}</b> <span class="muted">${t.d.d}/${t.d.m + 1}${t.planned ? ' · planlagt' : ''}</span></div>
+      <select class="inp" data-tx="${i}" aria-label="Post for ${esc(t.text)}">${opts(t.sel)}</select>
+      <button class="btn small srs" data-act="stSign" data-i="${i}" aria-label="Skift mellem ind og ud">${t.amt < 0 ? '−' : '+'}</button><input class="inp num" data-sa="${i}" inputmode="decimal" value="${dec2(Math.abs(t.amt))}" aria-label="Beløb"><button class="btn ghost small" data-act="stDel" data-i="${i}" aria-label="Fjern linje">✕</button></div>`).join('')}</div>`
+    : `<div class="tscroll" style="max-height:52vh;overflow:auto"><table class="tx"><thead><tr><th class="hide-s">Dato</th><th>Tekst</th><th style="text-align:right">Beløb</th><th>Post</th></tr></thead><tbody>
     ${rows.map((t, i) => `<tr class="${!t.sel ? 'unset' : t.sel === '__ign' ? 'ign' : ''}" data-txr="${i}"><td class="hide-s">${t.d.d}/${t.d.m + 1}</td><td>${esc(t.text)}</td><td class="amt ${t.amt < 0 ? '' : 'st-good'}">${t.amt < 0 ? '' : '+'}${fmt(t.amt)}</td><td><select data-tx="${i}" aria-label="Post for ${esc(t.text)}">${opts(t.sel)}</select></td></tr>`).join('')}
-    </tbody></table></div>
+    </tbody></table></div>`}
     <p id="stSum" style="margin:10px 0 4px;font-size:13.5px"></p>
     <label class="chk"><input type="checkbox" id="stZero"><span>Sæt budgetposter uden bevægelse i ${MONL[m]} til 0 (de blev ikke betalt)</span></label>
     ${saldoRow != null ? `<label class="chk"><input type="checkbox" id="stSaldo" checked><span>Brug saldoen fra kontoudtoget (${kr(saldoRow)}) som banksaldo ultimo ${MONL[m]}</span></label>` : ''}
     <label class="chk"><input type="checkbox" id="stMark"><span>Markér ${MONL[m]} som afstemt bagefter</span></label>
-    <div class="acts"><span class="sp"></span><button class="btn" data-act="close">Annuller</button><button class="btn primary" data-act="stGo">Opdatér afstemningen</button></div>`, sheet => {
-    const sums = () => { const per = {}; let un = 0, unN = 0; rows.forEach(t => { if (!t.sel){ un += t.amt; unN++; return; } if (t.sel === '__ign') return; const key = t.sel === '__new' ? '__new:' + t.text : t.sel; per[key] = (per[key] || 0) + t.amt; }); return {per, un, unN}; };
+    <div class="acts">${ed ? '<button class="btn small" data-act="stMore">📷 Flere billeder</button>' : ''}<span class="sp"></span><button class="btn" data-act="close">Annuller</button><button class="btn primary" data-act="stGo">Opdatér afstemningen</button></div>`, sheet => {
+    const sums = () => { const per = {}; let un = 0, unN = 0; rows.forEach(t => { if (t.del) return; if (!t.sel){ un += t.amt; unN++; return; } if (t.sel === '__ign') return; const key = t.sel === '__new' ? '__new:' + t.text : t.sel; per[key] = (per[key] || 0) + t.amt; }); return {per, un, unN}; };
     const draw = () => { const {per, un, unN} = sums(); const n = Object.keys(per).length; $('#stSum').innerHTML = `${n} post${n !== 1 ? 'er' : ''} opdateres. ${unN ? `<span class="st-crit">${unN} bevægelse${unN > 1 ? 'r' : ''} mangler en post (${fmt(un)} kr)</span>` : '<span class="st-good">✓ Alle bevægelser er fordelt</span>'}`;
       const grp = {}; rows.forEach(t => { if (t.sel && t.sel[0] !== '_') (grp[t.sel] = grp[t.sel] || []).push(t); });
       const multi = Object.entries(grp).filter(([, g]) => g.length > 1).map(([id, g]) => { const h = findLineIn(b, id); if (!h) return ''; const sum = g.reduce((x, t) => x + Math.abs(t.amt), 0), plan = planOf(h.l, m), over = plan && sum > plan * 1.1 + 1;
         return `<li class="${over ? 'st-warn' : ''}"><b>${esc(h.l.name)}</b> får ${g.length} bevægelser lagt sammen: ${g.map(t => esc(t.text)).join(' + ')} = ${fmt(sum)} kr${plan ? ` (budget ${fmt(plan)} kr)` : ''}${over ? ' – tjek at det er rigtigt' : ''}</li>`; }).join('');
       if (multi) $('#stSum').innerHTML += `<ul style="margin:6px 0 0;padding-left:18px;font-size:12.5px">${multi}</ul>`; };
     sheet.addEventListener('change', e => { const t = e.target;
-      if (t.dataset.tx != null){ const r = rows[+t.dataset.tx]; r.sel = t.value; const tr = t.closest('tr'); tr.className = !r.sel ? 'unset' : r.sel === '__ign' ? 'ign' : '';
-        if (r.sel && r.sel[0] !== '_'){ const k = txKey(r.text); rows.forEach((o, j) => { if (j !== +t.dataset.tx && !o.sel && txKey(o.text) === k && k){ o.sel = r.sel; const s2 = sheet.querySelector(`[data-tx="${j}"]`); if (s2){ s2.value = r.sel; s2.closest('tr').className = ''; } } }); }
+      if (t.dataset.tx != null){ const r = rows[+t.dataset.tx]; r.sel = t.value; const tr = t.closest('[data-txr]'); tr.classList.toggle('unset', !r.sel); tr.classList.toggle('ign', r.sel === '__ign');
+        if (r.sel && r.sel[0] !== '_'){ const k = txKey(r.text); rows.forEach((o, j) => { if (j !== +t.dataset.tx && !o.sel && !o.del && txKey(o.text) === k && k){ o.sel = r.sel; const s2 = sheet.querySelector(`[data-tx="${j}"]`); if (s2){ s2.value = r.sel; s2.closest('[data-txr]').classList.remove('unset', 'ign'); } } }); }
         draw(); }
-      if (t.id === 'stM'){ closeModal(); statementModal(tx, +t.value, ms); } });
+      if (t.id === 'stM'){ closeModal(); statementModal(tx, +t.value, ms, ed); } });
+    sheet.addEventListener('input', e => { const t = e.target; if (t.dataset.sa == null) return; const r = rows[+t.dataset.sa], v = parseAmtDk(t.value); if (isFinite(v) && v){ r.amt = Math.abs(v) * (r.amt < 0 ? -1 : 1); draw(); } });
     draw();
-    MODAL_ACTS = { stGo(){
+    MODAL_ACTS = {
+      stSign(t){ const r = rows[+t.dataset.i]; r.amt = -r.amt; t.textContent = r.amt < 0 ? '−' : '+'; draw(); },
+      stDel(t){ const r = rows[+t.dataset.i]; r.del = true; const c = t.closest('[data-txr]'); if (c) c.remove(); draw(); },
+      stMore(){ window.__shotKeep = tx.filter(t => !t.del); closeModal(); $('#shotIn').click(); },
+      stGo(){
       const {per} = sums(); const newRules = Object.assign({}, S.rules.map || {}); let changed = 0, created = 0;
       const touched = new Set();
       for (const [key, total] of Object.entries(per)){

@@ -1422,7 +1422,7 @@ function vReconcile(){
   <div class="toolbar">${done ? `<span class="badge good">✓ ${Mn} er afstemt</span>` : `<span class="badge">${Mn} er ikke afstemt</span>`}<span style="flex:1"></span>
     <button class="btn small primary" data-act="newPost" data-m="${m}">+ Ny post i ${MONL[m]}</button>
     <button class="btn small" data-act="csv">⇪ Importér kontoudtog</button>
-    </div>` + filterBar(b, true) + `<div id="flist">${recList(b, m)}</div>`;
+    </div>` + primoCard(b, m) + filterBar(b, true) + `<div id="flist">${recList(b, m)}</div>`;
   h += `<div class="card" id="recSum">${recSummary(b, m)}</div>`;
   return h;
 }
@@ -1444,6 +1444,21 @@ function recList(b, m){
   }
   if (!shown) h += `<div class="card empty" style="padding:30px"><p class="muted" style="margin:0">${filterActive() ? 'Ingen poster matcher søgningen.' : 'Ingen poster med beløb i denne måned.'}</p></div>`;
   return h;
+}
+/* saldo primo for måneden – det, afstemningen bygger på */
+function primoInfo(b, m){
+  const c = calc(b), prev = m === 0 ? prevBudget() : b, pm = m === 0 ? 11 : m - 1;
+  const src = m === 0 ? (b.startAuto && prev ? `overført fra saldo ultimo december ${+S.year - 1}` : 'indtastet som startsaldo under Budget')
+    : `= beregnet saldo ultimo ${MONL[pm]}`;
+  const pBank = prev && prev.bank && prev.bank[pm] != null && prev.bank[pm] !== '' ? +prev.bank[pm] : null;
+  return { val: c.start[m], src, prevRec: prev ? isRec(prev, pm) : null, pBank, pDiff: pBank == null ? null : whole(pBank - c.start[m]), pm, hasPrev: !!prev };
+}
+function primoCard(b, m){
+  const p = primoInfo(b, m), pn = m === 0 ? `december ${+S.year - 1}` : MONL[p.pm];
+  const recTxt = !p.hasPrev ? '' : p.prevRec ? ` · <span class="st-good">✓ ${esc(pn)} er afstemt</span>` : ` · <span class="st-warn">${esc(pn)} er ikke afstemt</span>`;
+  const warn = p.pDiff != null && Math.abs(p.pDiff) > REC_ROUND
+    ? `<p class="st-warn" style="margin:8px 0 0;font-size:13px">⚠ Banken stod på ${kr(p.pBank)} ultimo ${esc(pn)} – ${kr(Math.abs(p.pDiff))} ${p.pDiff > 0 ? 'mere' : 'mindre'} end saldo primo. Afstem ${esc(pn)} først, så ${MONL[m]} starter rigtigt.</p>` : '';
+  return `<div class="card primo"><div class="primo-l"><span class="muted">Saldo primo ${MONL[m]} ${esc(S.year)}</span><b class="num">${kr(p.val)}</b><small class="muted">${esc(p.src)}${recTxt}</small></div>${warn}</div>`;
 }
 /* ---------- HJÆLP NÅR SALDOEN IKKE STEMMER ---------- */
 const REC_ROUND = 2;   // op til ±2 kr er afrunding og bogføres som regulering
@@ -1528,9 +1543,11 @@ function recSummary(b, m){
   const resDev = (c.inc[m] - pi) - (c.exp[m] - pe);
   return `<h2>Opsummering ${MONL[m]}</h2>
     <div class="tscroll"><table class="t"><thead><tr><th></th><th>Budget</th><th>Faktisk</th><th>Afvigelse</th></tr></thead><tbody>
+      <tr><td>Saldo primo ${MONL[m]}</td><td class="num">${fmt(c.start[m])}</td><td class="num">${fmt(c.start[m])}</td><td></td></tr>
       <tr><td>Indtægter</td><td class="num">${fmt(pi)}</td><td class="num">${fmt(c.inc[m])}</td><td class="num">${devTxt(c.inc[m] - pi, 'income')}</td></tr>
       <tr><td>Udgifter</td><td class="num">${fmt(pe)}</td><td class="num">${fmt(c.exp[m])}</td><td class="num">${devTxt(c.exp[m] - pe, 'expense')}</td></tr>
       <tr class="tot"><td>Månedens resultat</td><td class="num">${fmt(pi - pe)}</td><td class="num">${fmt(c.inc[m] - c.exp[m])}</td><td class="num">${devTxt(resDev, 'income')}</td></tr>
+      <tr class="tot"><td>Saldo ultimo ${MONL[m]}</td><td class="num">${fmt(c.start[m] + pi - pe)}</td><td class="num">${fmt(c.end[m])}</td><td class="num">${devTxt(resDev, 'income')}</td></tr>
     </tbody></table></div>
     <div class="row2" style="margin-top:14px;align-items:end">
       <div><div class="muted" style="font-size:12.5px">Beregnet saldo ultimo ${MONL[m]}</div><div style="font-size:20px;font-weight:650" class="num">${kr(c.end[m])}</div></div>

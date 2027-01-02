@@ -2334,6 +2334,16 @@ function totalCard(b, c, inner){
 /* Kendte prisændringer: l.next = {year, kind: 'amt'|'pct', val, from: 1-12} */
 const knownChange = (l, y) => l.next && y && +l.next.year === +y && l.next.val !== '' && l.next.val != null && !isNaN(+l.next.val) && (l.next.kind !== 'pct' || +l.next.val !== 0) ? l.next : null;
 const knownLabel = kn => 'Kendt ændring: ' + (kn.kind === 'pct' ? (kn.val >= 0 ? '+' : '') + String(kn.val).replace('.', ',') + ' %' : fmt(kn.val) + ' kr pr. betaling') + ((+kn.from || 1) > 1 ? ' fra ' + MONL[+kn.from - 1] : '') + (+kn.f ? ' · ' + (FREQS.find(x => x[0] === +kn.f) || [0, ''])[1].toLowerCase() : '');
+/* Forsikringer med månedlig betaling har årlige afgifter i enkelte måneder (fx miljøbidrag og garantifond ved første opkrævning, naturskadeafgift i januar).
+   De hører til den måned og må ikke blive til en ny fast pris. Returnerer {base, fee[12]} eller null. */
+function insFees(l, l0){
+  const a = l.amounts.map(v => +v || 0); if (a.some(v => v <= 0)) return null;
+  const pl = l0 && l0.plan && l0.plan[11] != null ? +l0.plan[11] : a[11], fee = Array(12).fill(0), ok = (x, b) => x > 1 && x <= b * .35;
+  if (ok(a[0] - a[1], a[1])) fee[0] = a[0] - a[1];
+  for (let m = 1; m < 11; m++) if (ok(a[m] - a[m + 1], a[m + 1]) && a[m] > a[m - 1]) fee[m] = a[m] - a[m + 1];
+  if (ok(pl - a[10], a[10])) fee[11] = pl - a[10];
+  return fee.some(Boolean) ? {base: a[11] - fee[11], fee} : null;
+}
 function rollLine(l, cat, o){
   const i = info(l); let a = i.a.slice(); const notes = [];
   if (o.resetOneOff && l.oneOff) return {amounts: Array(12).fill(0), notes: ['Engangspost nulstillet']};
@@ -2357,6 +2367,10 @@ function rollLine(l, cat, o){
     return {amounts: a, notes: ['Ny pris ' + fmt(np.monthly) + ' kr/md fra ' + (np.src === 'note' ? 'note' : 'police')], review: []};
   }
   const variable = i.distinct.length > 3;
+  if (o.latest && cat.type === 'insurance' && !l.oneOff && l.avg !== true){
+    const py = S.years[String(o.year - 1)], h0 = py && findLineIn(py, l.id), x = insFees(l, h0 && h0.l);
+    if (x){ const f = o.index ? 1 + o.index / 100 : 1; return {amounts: x.fee.map(v => Math.round(x.base * f) + v), notes: ['Pris ' + fmt(x.base) + ' kr/md + årlige afgifter i ' + x.fee.map((v, m) => v ? MON[m].toLowerCase() : '').filter(Boolean).join(', ')].concat(o.index ? ['+' + String(o.index).replace('.', ',') + ' %'] : []), review: []}; }
+  }
   if (!l.oneOff && i.total > 0 && (l.avg === true || (l.avg !== false && o.avgVar && variable && i.nz.length >= 6 && cat.type === 'expense'))){
     let per = Math.round(i.total / 12); const nts = [`Gennemsnit: ${fmt(i.total)} ÷ 12`];
     if (o.index && o.indexVar){ per = Math.round(per * (1 + o.index / 100)); nts.push('+' + String(o.index).replace('.', ',') + ' %'); }
@@ -3831,7 +3845,7 @@ function insPrice(l){ const i = info(l), np = nextPrice(l);
   const nowY = np ? np.monthly * (monthlyNow || i.nz.length >= 10 || (i.nz.length >= 2 && l.amounts[11] && l.amounts[10]) ? 12 : Math.max(1, i.nz.length)) : i.last * i.nz.length;
   // kun et rigtigt prisskift (a…a → b…b) giver en "ny pris"; uregelmæssige beløb (fx sygeforsikring i rater) eller et engangsbeløb i første måned (årlig afgift) bruger budgettets total
   if (!np){ const seg = []; i.nz.forEach(v => { if (!seg.length || seg[seg.length - 1].v !== v) seg.push({v, n: 1}); else seg[seg.length - 1].n++; });
-    const step = seg.length === 2 && seg[0].n >= 2;
+    const step = seg.length === 2 && seg[0].n >= 2 && !(seg[1].n === 1 && !isRec(B(), 11)); // et budgetteret ekstra beløb i december er årlige afgifter, ikke en ny pris
     if (seg.length > 1 && !step) return {budget: i.total, now: Math.round(i.total), last: i.last, n: i.nz.length, next: null, change: 0}; }
   return {budget: i.total, now: Math.round(nowY), last: np ? np.monthly : i.last, n: i.nz.length, next: np, change: i.base ? ((np ? np.monthly : i.last) / i.base - 1) * 100 : 0}; }
 function vInsurance(){

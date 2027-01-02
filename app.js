@@ -3644,27 +3644,30 @@ const telPm = p => (+p.fee || 0) + (+p.setup || 0) / TEL_SETUP_MONTHS; // kr/md 
 const telGbOk = (p, l) => !(+l.gb > 0) || +p.gb >= +l.gb || p.gb == null && p.cat === 'pakke' && p.gbFree;
 const telIncl = (p, k) => (p.includes || []).includes(k);
 function telMarketReq(){ const r = (S.req || {}).telMarket, last = (S.tel || {}).marketRun; return r && (!last || r > last) ? r : null; }
+// Pris for en tjeneste, der ikke er med i et abonnement: tilkøbsprisen hos selskabet, ellers direkte pris – og kun de måneder, I har den (m)
+function telSvcKr(s, addons){ const a = (addons || []).map(x => x && x[s.id]).filter(v => v != null && v !== '').map(Number), d = s.kr == null || s.kr === '' ? null : +s.kr, all = d == null ? a : a.concat(d);
+  return all.length ? {kr: Math.min(...all) * (s.m == null ? 12 : s.m) / 12, unk: false} : {kr: 0, unk: true}; }
 // Alle opsætninger, der dækker behovet, billigste først (kr/md). Én person kan bære en pakke med streaming;
 // de øvrige får det billigste mobilabonnement med nok data. Musik er enten med i abonnementet eller købes separat
 // (pr. person eller som familieabonnement, hvis det er billigere).
-function telOptions(){
-  const T = S.tel || {}, L = telLines(), need = telSvc().filter(s => s.need), MK = telMusikKr(), MF = +T.musikFamKr || 0;
+function telOptions(ov){
+  const T = S.tel || {}, L = ov ? ov.L : telLines(), need = ov ? ov.need : telSvc().filter(s => s.need), MK = telMusikKr(), MF = +T.musikFamKr || 0;
   if (!L.length) return [];
   const mobs = telProv().filter(p => p.cat === 'mobil'), cheapest = arr => arr.reduce((b, p) => !b || telPm(p) < telPm(b) ? p : b, null);
   const ch = L.map(l => { const ok = mobs.filter(p => telGbOk(p, l)); return {inc: cheapest(ok.filter(p => telIncl(p, 'musik'))), exc: cheapest(ok)}; });
   if (ch.some(c => !c.exc)) return [];
   const musCost = n => n <= 0 ? 0 : MF > 0 ? Math.min(n * MK, MF) : n * MK;
-  const sep = list => list.map(s => ({name: s.name, kr: +s.kr || 0, unk: s.kr == null || s.kr === ''}));
+  const sep = (list, p) => list.map(s => Object.assign({id: s.id, name: s.name}, telSvcKr(s, p ? [p.addons] : [])));
   const carriers = [null];
   const hasCarry = L.some(l => l.carry);
-  telProv().filter(p => p.cat === 'pakke').forEach(p => L.forEach((c, ci) => { if ((!hasCarry || c.carry) && telGbOk(p, c)) carriers.push({p, ci}); }));
+  telProv().filter(p => p.cat === 'pakke').forEach(p => L.forEach((c, ci) => { if ((!hasCarry || c.carry) && telGbOk(p, c)){ carriers.push({p, ci}); if (+p.pick > 0 && c.musik) carriers.push({p, ci, noMus: true}); } })); // noMus: brug ikke et valg på musik
   const out = [];
   carriers.forEach(cr => {
     let rest = need, got = [], cMus = false;
     if (cr){ const p = cr.p, c = L[cr.ci], pf = p.pickFrom && p.pickFrom.length ? p.pickFrom : null;
       rest = need.filter(s => !telIncl(p, s.id)); got = need.filter(s => telIncl(p, s.id)).map(s => s.name); cMus = telIncl(p, 'musik');
-      const cand = rest.filter(s => !pf || pf.includes(s.id)).map(s => ({id: s.id, name: s.name, v: s.kr == null || s.kr === '' ? 999 : +s.kr}));
-      if (c.musik && !cMus && (!pf || pf.includes('musik'))) cand.push({id: 'musik', name: 'Musik', v: MK});
+      const cand = rest.filter(s => !pf || pf.includes(s.id)).map(s => ({id: s.id, name: s.name, v: telSvcKr(s, [p.addons]).unk ? 999 : telSvcKr(s, [p.addons]).kr}));
+      if (!cr.noMus && c.musik && !cMus && (!pf || pf.includes('musik'))) cand.push({id: 'musik', name: 'Musik', v: MK});
       cand.sort((x, y) => y.v - x.v).slice(0, +p.pick || 0).forEach(x => { got.push(x.name + ' (valgt)'); if (x.id === 'musik') cMus = true; else rest = rest.filter(s => s.id !== x.id); }); }
     const others = L.map((l, i) => i).filter(i => !cr || i !== cr.ci), mi = others.filter(i => L[i].musik && ch[i].inc);
     let best = null;
@@ -3672,20 +3675,20 @@ function telOptions(){
       const lines = []; let pkShare = 0;
       L.forEach((l, i) => {
         if (cr && i === cr.ci){ const pm = telPm(cr.p), own = Math.min(pm, cr.p.mobPart != null && cr.p.mobPart !== '' ? +cr.p.mobPart : telPm(ch[i].exc));
-          pkShare = pm - own; lines.push({id: l.id, who: l.who, name: cr.p.name, kr: own, carrier: true, mus: l.musik && !cMus}); return; }
+          pkShare = pm - own; lines.push({id: l.id, pid: cr.p.id, who: l.who, name: cr.p.name, kr: own, carrier: true, mus: l.musik && !cMus}); return; }
         const k = mi.indexOf(i), useInc = k >= 0 && (m >> k & 1), p = useInc ? ch[i].inc : ch[i].exc;
-        lines.push({id: l.id, who: l.who, name: p.name, kr: telPm(p), mus: l.musik && !telIncl(p, 'musik')});
+        lines.push({id: l.id, pid: p.id, who: l.who, name: p.name, kr: telPm(p), mus: l.musik && !telIncl(p, 'musik')});
       });
       const ext = lines.filter(x => x.mus).length, fam = MF > 0 && MF < ext * MK;
       lines.forEach(x => { if (x.mus){ x.kr += musCost(ext) / ext; x.name += fam ? ' + musik (andel af familieabonnement)' : ' + musik købt separat'; } });
-      const st = sep(rest), mo = lines.reduce((t, x) => t + x.kr, 0) + pkShare + st.reduce((t, x) => t + x.kr, 0);
+      const st = sep(rest, cr && cr.p), mo = lines.reduce((t, x) => t + x.kr, 0) + pkShare + st.reduce((t, x) => t + x.kr, 0);
       if (!best || mo < best.mo) best = {lines, stream: st, pk: cr ? cr.p : null, who: cr ? L[cr.ci].who : '', pkShare, got, mo};
     }
     out.push(best);
   });
   out.forEach(o => { o.unk = o.stream.filter(x => x.unk).map(x => x.name); o.shared = o.pkShare + o.stream.reduce((t, x) => t + x.kr, 0); });
   out.sort((a, b) => a.mo - b.mo);
-  const seen = new Set(); return out.filter(o => { const k = o.lines.map(x => x.name).join('|') + '#' + o.stream.map(x => x.name).join('|'); if (seen.has(k)) return false; seen.add(k); return true; });
+  const seen = new Set(); return out.filter(o => { const k = o.lines.map(x => x.pid).join('|'); if (seen.has(k)) return false; seen.add(k); return true; });
 }
 // Nu: hver persons egen del (mobFee = mobildelen, hvis abonnementet også bærer fælles streaming) og den fælles streaming.
 const telOwnNow = l => l.mobFee != null && l.mobFee !== '' ? +l.mobFee : +l.fee || 0;
@@ -3734,6 +3737,7 @@ function telCard(){
       ${L.map(person).join('')}${shared}
       <div class="ttot"><span class="pn"><b>I alt pr. måned</b><br><span class="muted" style="font-size:12px">pr. år: ${kr(now * 12)} → ${b ? kr(b.mo * 12) : '–'}</span></span><span class="tnum"><span><b>${md(now)}</b></span><span><b>${b ? md(b.mo) : '–'}</b></span><span>${b ? dTag(now, b.mo) : ''}</span></span></div>
       <p class="muted" style="font-size:12px;margin:6px 0 0">Tryk på en person for detaljer og andre muligheder. “Bedst” er den billigste samlede opsætning – ikke nødvendigvis det billigste for hver person alene, fordi musik og streaming kan ligge i en pakke.</p></div>
+    <div style="margin:10px 0"><button class="btn small" data-act="telSimGo">🔀 Prøv et skift – se effekten</button></div>
     <details class="fold provbox" id="telOpts"><summary>Andre samlede opsætninger (${Math.max(0, Math.min(4, opts.length))})</summary><div class="plist">${opts.slice(0, 4).map(optRow).join('') || '<p class="muted">Ingen opsætning dækker behovet med de priser, appen kender.</p>'}</div>
       <p class="muted" style="font-size:12px;margin:6px 0 0">Oprettelse fordeles over ${TEL_SETUP_MONTHS} mdr. Kampagnepriser tæller ikke med.</p></details>
     <details class="fold provbox" id="telNeeds"><summary>Streaming I vil have</summary>
@@ -3746,6 +3750,78 @@ function telCard(){
       <p class="muted" style="font-size:12px;margin:6px 0">${mr ? `Markedspriser fundet af Claude på nettet ${esc(dd(mr))} – de er vejledende.` : ''} Tjek binding og behold jeres numre ved et skifte. Hent altid den aktuelle pris, før I skifter.</p>
       <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn small" data-act="telEdit">+ Tilføj tilbud</button>${telMarketReq() ? `<span class="badge">⏳ Bestilt – Claude finder markedspriser ${esc(readWhen())}</span>` : '<button class="btn small ghost" data-act="telMarket">🔄 Bed Claude opdatere markedspriser</button>'}</div></details></div>`;
 }
+/* ---------- PRØV ET SKIFT (mobil og streaming) ----------
+   Samme idé som på El: vælg abonnement pr. person og hvilke tjenester I vil have, og se effekten. Ændrer intet i budgettet. */
+function telSimState(){ if (!S.telSim){ let o = {}; try { o = JSON.parse(store.get('budget.telsim') || '{}') || {}; } catch (e){} S.telSim = o; } return S.telSim; }
+const telSimSave = () => store.set('budget.telsim', JSON.stringify(S.telSim || {}));
+// Det nuværende abonnement som en “udbyder”: fast del + tilkøb, der kan vælges fra (addons)
+function telCur(l){ const ad = l.addons || {}, inc = Array.isArray(l.includes) ? l.includes : l.carry ? telSvc().filter(s => s.need && ad[s.id] == null).map(s => s.id) : [];
+  return {id: 'cur', cur: true, cat: 'mobil', name: l.plan || 'Nuværende abonnement', fee: (+l.fee || 0) - sum(Object.values(ad).map(Number)), gb: l.gb, includes: inc.concat(l.musik ? ['musik'] : []), addons: ad}; }
+// Valgfrie tjenester fordeles på den billigste måde – med og uden at bruge et valg på musik
+function telSimCost(sel, L, need){ const a = telSimCost1(sel, L, need, true), b = telSimCost1(sel, L, need, false); return b.mo < a.mo - .001 ? b : a; }
+function telSimCost1(sel, L, need, pickMus){
+  const T = S.tel || {}, MK = telMusikKr(), MF = +T.musikFamKr || 0, P = L.map((l, i) => sel[i]), got = {}; let mo = 0, once = 0;
+  const lines = L.map((l, i) => { const p = P[i], own = +p.fee || 0; mo += own; if (!p.cur) once += +p.setup || 0; return {id: l.id, who: l.who, p, kr: own, mus: !!l.musik && !telIncl(p, 'musik'), short: !p.cur && !telGbOk(p, l) ? l.gb : p.cur && +p.gb > 0 && +l.gb > +p.gb ? l.gb : 0}; });
+  need.forEach(s => { const i = P.findIndex(p => telIncl(p, s.id)); if (i >= 0) got[s.id] = {kr: 0, how: 'med hos ' + L[i].who}; });
+  P.forEach((p, i) => { if (!(+p.pick > 0)) return; const pf = p.pickFrom && p.pickFrom.length ? p.pickFrom : null, ad = P.map(x => x.addons);
+    const c = need.filter(s => !got[s.id] && (!pf || pf.includes(s.id))).map(s => { const q = telSvcKr(s, ad); return {id: s.id, v: q.unk ? 999 : q.kr}; });
+    if (pickMus && lines[i].mus && (!pf || pf.includes('musik'))) c.push({id: 'musik', v: MK});
+    c.sort((a, b) => b.v - a.v).slice(0, +p.pick).forEach(x => { if (x.id === 'musik') lines[i].mus = false; else got[x.id] = {kr: 0, how: 'valgt hos ' + L[i].who}; }); });
+  need.forEach(s => { if (got[s.id]) return; const q = telSvcKr(s, P.map(x => x.addons)), ai = P.findIndex(x => x.addons && x.addons[s.id] != null); got[s.id] = {kr: q.kr, unk: q.unk, how: ai >= 0 ? 'tilkøb hos ' + L[ai].who : 'købt direkte', buy: true}; mo += q.kr; });
+  const ext = lines.filter(x => x.mus).length, mus = ext ? (MF > 0 ? Math.min(ext * MK, MF) : ext * MK) : 0; mo += mus + (+T.extra || 0);
+  return {mo, once, lines, got, ext, mus, fam: ext > 0 && MF > 0 && MF < ext * MK, stream: sum(Object.values(got).map(x => x.kr))};
+}
+function telSimCalc(){
+  const L0 = telLines(), now = telNow(); if (!L0.length || !now) return null;
+  const s = telSimState(), pr = telProv(), b = B(), G = s.g || {}, MU = s.mu || {}, SV = s.sv || {}, M = s.m || {}, sp = s.p || {};
+  const L = L0.map(l => Object.assign({}, l, {gb: G[l.id] != null && G[l.id] !== '' ? +G[l.id] : l.gb, musik: MU[l.id] != null ? !!MU[l.id] : !!l.musik}));
+  const on = {}; telSvc().forEach(x => { on[x.id] = SV[x.id] != null ? !!SV[x.id] : !!x.need; }); telSvc().forEach(x => { if (on[x.id] && x.req && x.req in on) on[x.req] = true; });
+  const need = telSvc().filter(x => on[x.id]).map(x => Object.assign({}, x, {m: M[x.id] != null ? +M[x.id] : 12}));
+  const curs = L0.map(telCur), sel = L.map((l, i) => pr.find(p => p.id === sp[l.id]) || curs[i]);
+  const r = telSimCost(sel, L, need), keep = telSimCost(curs, L, need), base = telSimCost(curs, L0, telSvc().filter(x => x.need));
+  const list = telOptions({L, need}).map(o => { const ss = L.map(l => pr.find(p => p.id === (o.lines.find(x => x.id === l.id) || {}).pid)); return {o, ss, c: telSimCost(ss, L, need)}; })
+    .map(x => Object.assign(x, {mo: x.c.mo + x.c.once / TEL_SETUP_MONTHS})).filter(x => Math.abs(x.mo - keep.mo) >= 1).sort((a, c) => a.mo - c.mo).slice(0, 6);
+  const t = new Date(), same = +b.year === t.getFullYear(), from = s.from != null && s.from !== '' ? +s.from : same ? Math.min(11, t.getMonth() + 1) : 0, save = now - r.mo;
+  const chg = sel.some(p => !p.cur) || Math.abs(save) >= .5 || L.some((l, i) => !!l.musik !== !!L0[i].musik) || telSvc().some(x => on[x.id] !== !!x.need);
+  return {s, L0, L, sel, need, on, M, pr, now, r, keep, base, list, from, save, yrEff: save * (12 - from) - r.once, res: calc(b).res, chg};
+}
+function telSimOut(x){
+  const b = B(), nr = x.res + x.yrEff, sg = v => (v >= 0 ? '+' : '') + kr(v), pay = x.save > 0 && x.r.once > 0 ? Math.ceil(x.r.once / x.save) : 0;
+  const line = (n, a, c) => { const d = c - a; return `<div class="prow"><div class="pn">${n}</div><div class="pv"><b>${Math.abs(d) < .5 ? 'uændret' : (d > 0 ? 'stiger ' : 'falder ') + kr(Math.abs(d)) + '/md'}</b></div></div>`; };
+  const lost = telSvc().filter(s => s.need && !x.on[s.id]).map(s => s.name), unk = x.need.filter(s => x.r.got[s.id].unk).map(s => s.name), bind = [...new Set(x.sel.filter(p => !p.cur && +p.binding > 0).map(p => `${p.name} ${fmt(p.binding)} mdr`))], sh = x.r.lines.filter(l => l.short);
+  const warn = [sh.length ? `For lidt data: ${sh.map(l => `${esc(l.who)} (${l.p.gb ? fmt(l.p.gb) + ' GB' : 'ukendt'} mod ${fmt(l.short)} GB)`).join(', ')}.` : '', unk.length ? `Prisen på ${esc(unk.join(', '))} er ukendt og ikke regnet med – skiftet er altså dyrere end vist, hvis I vil beholde det.` : '', bind.length ? `Binding: ${esc(bind.join(', '))}.` : ''].filter(Boolean);
+  const nowS = x.base.lines, same = (ss, i) => x.sel[i].id === ss[i].id;
+  return `${x.chg ? `<div class="tiles t3">${tile(x.save >= 0 ? 'Besparelse' : 'Merpris', `<span class="${x.save >= 0 ? 'st-good' : 'st-crit'}">${kr(Math.abs(x.save) * 12)}</span>`, `pr. år · ${kr(Math.abs(x.save))}/md`)}${tile('Engangsudgift', kr(x.r.once), x.r.once ? pay ? `tjent ind på ca. ${pay} mdr.` : 'tjenes ikke ind' : 'ingen kendt')}${tile('Årets resultat ' + esc(b.year), `<span class="${nr < -DEFICIT_LIMIT ? 'st-crit' : 'st-good'}">${sg(nr)}</span>`, `nu ${sg(x.res)} · skift fra ${MONL[x.from]}`)}</div>
+    ${warn.length ? `<div class="banner warn" style="margin:12px 0 0">⚠ ${warn.join(' ')}</div>` : ''}
+    <h4 style="margin:14px 0 4px;font-size:14px">Sådan flytter pengene sig <span class="hint">${kr(x.now)} → ${kr(x.r.mo)} pr. måned</span></h4>
+    <div class="plist">${x.L.map((l, i) => line(`${esc(l.who)}${x.sel[i].cat === 'pakke' || (l.carry && x.sel[i].cur) ? ' <span class="muted" style="font-size:12px">mobil og pakke</span>' : ''}`, nowS[i].kr, x.r.lines[i].kr)).join('')}${line('Streaming ved siden af', x.base.stream, x.r.stream)}${x.r.mus || x.base.mus ? line(`Musik ved siden af${x.r.fam ? ' <span class="muted" style="font-size:12px">familieabonnement</span>' : ''}`, x.base.mus, x.r.mus) : ''}</div>
+    <p class="muted" style="font-size:12.5px;margin:6px 0 0">${lost.length ? `I undværer: ${esc(lost.join(', '))}. ` : ''}Intet ændres i budgettet – det er kun en beregning.</p>` : '<p class="muted" style="margin:8px 0">Vælg et andet abonnement, fjern en tjeneste, eller vælg færre måneder for at se effekten.</p>'}
+    <h4 style="margin:14px 0 4px;font-size:14px">Billigste opsætninger med de samme valg <span class="hint">pr. år for hele familien</span></h4>
+    <div class="plist"><div class="prow cur"><div class="pn"><b>Behold jeres abonnementer</b><br><span class="muted" style="font-size:12px">${Math.abs(x.keep.mo - x.now) < .5 ? 'det I har nu' : 'med valgene ovenfor – I betaler nu ' + kr(x.now * 12)}</span></div><div class="pv"><b>${kr(x.keep.mo * 12)}</b>${x.keep.mo < x.now - .5 ? `<span style="font-size:12px" class="st-good">${kr((x.now - x.keep.mo) * 12)} billigere</span>` : ''}${x.sel.every(p => p.cur) ? '<span class="badge">valgt</span>' : '<button class="btn ghost small" data-act="telSimPick" data-i="cur">Vælg</button>'}</div></div>
+    ${x.list.map((o, i) => { const u = x.need.filter(s => o.c.got[s.id].unk).map(s => s.name), by = {}; o.ss.forEach((p, k) => (by[p.name] = by[p.name] || []).push(x.L[k].who)); const buy = x.need.filter(s => o.c.got[s.id].buy && !o.c.got[s.id].unk).map(s => s.name);
+      return `<div class="prow"><div class="pn">${Object.entries(by).map(([n, w]) => `<b>${esc(n)}</b> <span class="muted" style="font-size:12px">${esc(w.join(', '))}</span>`).join('<br>')}${buy.length || o.c.ext ? `<br><span class="muted" style="font-size:12px">ved siden af: ${esc(buy.concat(o.c.ext ? [o.c.fam ? 'musik (familie)' : 'musik × ' + o.c.ext] : []).join(', '))}</span>` : ''}${u.length ? `<br><span class="st-warn" style="font-size:12px">uden pris på ${esc(u.join(', '))}</span>` : ''}</div><div class="pv"><b>${kr(o.mo * 12)}</b><span style="font-size:12px">${o.mo < x.now ? `<span class="st-good">${kr((x.now - o.mo) * 12)} billigere</span>` : `<span class="muted">${kr((o.mo - x.now) * 12)} dyrere</span>`}</span>${o.ss.every((p, k) => same(o.ss, k)) ? '<span class="badge">valgt</span>' : `<button class="btn ghost small" data-act="telSimPick" data-i="${esc(x.L.map((l, k) => l.id + ':' + o.ss[k].id).join('|'))}">Vælg</button>`}</div></div>`; }).join('') || '<p class="muted" style="font-size:13px">Ingen andre opsætninger på listen dækker jeres data-behov.</p>'}</div>`;
+}
+function telSimCard(){
+  const x = telSimCalc(); if (!x) return ''; const b = B(), T = S.tel || {};
+  const opt = (v, t, on) => `<option value="${esc(v)}"${on ? ' selected' : ''}>${esc(t)}</option>`, lbl = p => `${p.name} – ${fmt(Math.round(+p.fee || 0))} kr`, grp = (t, c) => { const a = x.pr.filter(p => (p.cat === 'pakke') === c).sort((p, q) => (+p.fee || 0) - (+q.fee || 0)); return a.length ? `<optgroup label="${t}">${a.map(p => '%' + p.id + '%').join('')}</optgroup>` : ''; };
+  const tpl = grp('Kun mobil', false) + grp('Mobil + streaming', true), optsFor = i => tpl.replace(/%([^%]+)%/g, (m, id) => { const p = x.pr.find(q => q.id === id); return p ? opt(id, lbl(p), x.sel[i].id === id) : ''; });
+  const person = (l, i) => `<div class="box" style="margin:8px 0 0"><label class="field">${esc(l.who)}<select class="inp" data-tsim="p:${esc(l.id)}">${opt('cur', `Nu: ${l.plan || 'nuværende'} – ${fmt(Math.round(+x.L0[i].fee || 0))} kr`, x.sel[i].cur)}${optsFor(i)}</select></label>
+      <div class="inline" style="gap:16px;margin-top:8px;flex-wrap:wrap"><label style="display:inline-flex;gap:8px;align-items:center;font-size:13.5px">Bruger <input class="inp num" data-tsim="g:${esc(l.id)}" inputmode="decimal" style="width:76px" value="${l.gb == null ? '' : l.gb}"> GB/md</label><label style="display:inline-flex;gap:8px;align-items:center;font-size:13.5px;min-height:36px"><input type="checkbox" data-tsim="mu:${esc(l.id)}"${l.musik ? ' checked' : ''}> Musik</label></div></div>`;
+  const svc = s => { const on = x.on[s.id], g = x.r.got[s.id], m = x.M[s.id] != null ? +x.M[s.id] : 12, lock = on && telSvc().some(q => q.req === s.id && x.on[q.id]);
+    return `<div class="prow"><div class="pn"><label style="display:inline-flex;gap:8px;align-items:center;min-height:32px;cursor:pointer"><input type="checkbox" data-tsim="s:${esc(s.id)}"${on ? ' checked' : ''}${lock ? ' disabled' : ''}> <b>${esc(s.name)}</b></label><br><span class="muted" style="font-size:12px">${on ? g.unk ? 'pris ukendt' : g.how + (g.buy ? ` · ${kr(g.kr * 12)}/år` : '') : 'fravalgt'}${lock ? ' · kræves til sport' : ''}</span></div><div class="pv">${on && g.buy && !g.unk ? `<select class="inp" style="width:auto;min-width:112px" aria-label="Måneder om året med ${esc(s.name)}" data-tsim="m:${esc(s.id)}">${[12, 9, 6, 4, 3, 2, 1].map(v => opt(v, v === 12 ? 'hele året' : v + ' mdr/år', v === m)).join('')}</select>` : ''}</div></div>`; };
+  return `<div class="card" id="telSimCard"><h2>Prøv et skift <span class="hint">effekt af nye abonnementer eller færre tjenester</span></h2>
+    <h4 style="margin:4px 0 0;font-size:14px">Mobil pr. person</h4>${x.L.map(person).join('')}
+    <p class="muted" style="font-size:12.5px;margin:6px 0 0">Data står som det, I har i dag. Skriv det, I faktisk bruger (se Mit Telmore eller telefonen), så kommer de billigere abonnementer med.</p>
+    <h4 style="margin:16px 0 4px;font-size:14px">Streaming for hele familien</h4><div class="plist">${telSvc().map(svc).join('')}</div>
+    <div class="row2" style="margin-top:12px"><label class="field">Skift fra<select class="inp" data-tsim="from">${MONL.map((m, i) => opt(i, m + ' ' + b.year, i === x.from)).join('')}</select></label><div class="field" style="justify-content:flex-end"><button class="btn small ghost" data-act="telSimReset">Nulstil til det I har nu</button></div></div>
+    <div id="telSimOut" style="margin-top:14px">${telSimOut(x)}</div>
+    <p class="muted" style="font-size:12px;margin:10px 0 0">${T.marketRun ? `Markedspriser fra ${esc(dkDate(String(T.marketRun).slice(0, 10)))} er vejledende. ` : ''}Tjek pris, binding og udvalg hos selskabet, før I skifter.</p></div>`;
+}
+document.addEventListener('change', e => { const d = e.target && e.target.dataset && e.target.dataset.tsim; if (!d) return;
+  const s = telSimState(), i = d.indexOf(':'), k = i < 0 ? d : d.slice(0, i), id = i < 0 ? '' : d.slice(i + 1), part = {p: 'p', g: 'g', mu: 'mu', s: 'sv', m: 'm'}[k];
+  const v = e.target.type === 'checkbox' ? e.target.checked : k === 'p' ? e.target.value : k === 'g' ? (e.target.value.trim() === '' ? '' : parseNum(e.target.value)) : +e.target.value;
+  if (part) s[part] = Object.assign({}, s[part], {[id]: v}); else s.from = v; telSimSave(); telSimDraw(); const el = document.querySelector(`[data-tsim="${d}"]`); if (el) el.focus({preventScroll: true}); });
+function telSimDraw(){ const c = $('#telSimCard'); if (c) c.outerHTML = telSimCard(); }
 const saveTel = () => queueSave('settings/telecom', () => S.tel, 400);
 const telReopen = ids => setTimeout(() => ids.forEach(i => { const b = $('#' + i); if (b) b.open = true; }), 50);
 const telOpen = () => [...document.querySelectorAll('#telCard details[open]')].map(b => b.id).filter(Boolean);
@@ -3833,7 +3909,7 @@ function vSavings(){
   let la = 0; try { la = (loanState().act ? 1 : 0) + (bankBrief().due ? 1 : 0); } catch (e){}
   let tg = 0; try { const tb = telBest(); tg = tb && tb.gain >= 600 ? 1 : 0; } catch (e){}
   const SEG = [['f', 'Forslag', op.length || ''], ['t', 'Mobil', tg || ''], ['l', 'Lån og bank', la || ''], ['m', 'Formue']];
-  return h + segBar('spar', SEG, 'Besparelser') + segPanel('spar', SEG, 'f', f) + segPanel('spar', SEG, 't', telCard()) + segPanel('spar', SEG, 'l', loanCard() + bankCard()) + segPanel('spar', SEG, 'm', wealthCard());
+  return h + segBar('spar', SEG, 'Besparelser') + segPanel('spar', SEG, 'f', f) + segPanel('spar', SEG, 't', telCard() + telSimCard()) + segPanel('spar', SEG, 'l', loanCard() + bankCard()) + segPanel('spar', SEG, 'm', wealthCard());
 }
 function svText(t){
   const plain = String(t || '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
@@ -4601,6 +4677,9 @@ const ACTS = {
   chgAdd(t){ chgModal(t && t.dataset ? t.dataset.k : null); }, chgParams(){ chgParamsModal(); },
   provEdit(t){ provModal(t && t.dataset ? t.dataset.id || null : null, t && t.dataset ? t.dataset.cat || 'lade' : 'lade'); },
   telMarket(){ S.req = Object.assign({}, S.req, {telMarket: new Date().toISOString(), by: 'app'}); saveReq(); const op = telOpen(); render(); telReopen(op); toast('Bestilt – Claude finder aktuelle priser ' + readWhen()); },
+  telSimGo(){ const c = $('#telSimCard'); if (c) c.scrollIntoView({behavior: 'smooth', block: 'start'}); },
+  telSimReset(){ S.telSim = {}; telSimSave(); telSimDraw(); },
+  telSimPick(t){ const s = telSimState(); s.p = t.dataset.i === 'cur' ? {} : Object.fromEntries(t.dataset.i.split('|').map(x => [x.slice(0, x.indexOf(':')), x.slice(x.indexOf(':') + 1)])); telSimSave(); telSimDraw(); const c = $('#telSimOut'); if (c) c.scrollIntoView({behavior: 'smooth', block: 'start'}); },
   telEdit(t){ telModal(t && t.dataset ? t.dataset.id || null : null); },
   telLine(t){ telLineModal(t.dataset.id); },
   telSvcEdit(t, e){ if (e) e.preventDefault(); telSvcModal(t.dataset.id); },

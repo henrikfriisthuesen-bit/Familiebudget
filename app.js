@@ -4223,6 +4223,8 @@ function useQuoteModal(id){
 /* ---------- IDEAS ---------- */
 /* ---------- SKAT (forskudsopgørelse og årsopgørelse) ---------- */
 /* Satser er skøn og kan rettes under "Ret satser" – tjek altid skat.dk for det aktuelle år */
+// Det ekstra nedslag på 8 % gælder kun de første 50.000 kr i renter pr. person
+const RENTE_CAP = 50000, renteVal = (r, v) => Math.min(r, RENTE_CAP) * v + Math.max(0, r - RENTE_CAP) * Math.max(0, v - .08);
 const TAXP = {rentVal: 0.33, ligVal: 0.255, unionCap: 7000, kmA: 2.28, kmB: 1.14, kmLow: 24, kmMid: 120};
 const taxData = () => Object.assign({years: {}, params: {}, docRead: {}}, S.hh.tax || {});
 const taxP = () => Object.assign({}, TAXP, taxData().params || {});
@@ -4271,7 +4273,7 @@ function taxCalc(Y, exp){
     else if (/\bdsr\b|fagforening|fagligt kontingent|\bhk\b|\b3f\b|\bida\b|djøf|\bfoa\b|\bblf\b|krifa/i.test(l.name)){ const who = p || personOf(S.hh.union || '', ps); if (who) per[who].union += sum(l.amounts); } });
   ps.forEach(p => { const cm = (ty.commute || {})[p] || {}; if (+cm.km && +cm.days){ const d = 2 * +cm.km; per[p].bef = Math.round((Math.max(0, Math.min(d, P.kmMid) - P.kmLow) * P.kmA + Math.max(0, d - P.kmMid) * P.kmB) * +cm.days); } });
   (ty.other || []).forEach(o => { const who = o.person === 'begge' ? ps : [o.person]; who.forEach(p => { if (per[p]) per[p].other += (+o.amount || 0) / who.length; }); });
-  ps.forEach(p => { const x = per[p]; x.unionDed = Math.min(x.union, P.unionCap); x.rente = x.rk + x.bank + x.andet; x.lig = x.akasse + x.unionDed + x.bef + x.other; x.save = Math.round(x.rente * P.rentVal + x.lig * P.ligVal); });
+  ps.forEach(p => { const x = per[p]; x.unionDed = Math.min(x.union, P.unionCap); x.rente = x.rk + x.bank + x.andet; x.lig = x.akasse + x.unionDed + x.bef + x.other; x.save = Math.round(renteVal(x.rente, P.rentVal) + x.lig * P.ligVal); });
   const restLine = yy => { const bb = S.years[String(yy)]; return bb ? sum(allLines(bb, l => /restskat/i.test(l.name)).map(x => sum(x.l.amounts))) : 0; };
   return {Y, b, ps, per, loans, P, ty, py, td, rest: restLine(Y - 1) || restLine(Y - 2), restY: restLine(Y - 1) ? Y - 1 : Y - 2};
 }
@@ -4296,13 +4298,14 @@ function taxCard(Y){
       ${r('Befordringsfradrag', x.bef, ((t.ty.commute || {})[p] ? `${fmt((t.ty.commute || {})[p].km)} km hver vej · ${fmt((t.ty.commute || {})[p].days)} dage` : ''))}
       ${r('Fagligt kontingent', x.unionDed, x.union > x.unionDed ? `betalt ${kr(x.union)} – fradrag højst ${kr(P.unionCap)}` : 'indberettes normalt automatisk')}${r('A-kasse', x.akasse, 'indberettes normalt automatisk')}${r('Andre fradrag', x.other)}
       </tbody></table><div class="muted" style="font-size:12px;margin-top:4px">Skatteværdi ca. <b>${kr(x.save)}</b> om året</div></div>`; };
+  const renteSave = d => { const n = t.ps.length || 1; return sum(t.ps.map(p => renteVal(t.per[p].rente + d / n, P.rentVal) - renteVal(t.per[p].rente, P.rentVal))); };
   const loanRow = x => { const rcx = renteCheck(x, Y); return `<div class="idea" style="padding:7px 0;display:grid;grid-template-columns:1fr auto auto;gap:4px 10px;align-items:center"><span style="min-width:0"><b>${esc(x.l.name)}</b><div class="muted" style="font-size:12px">ydelse ${kr(x.ydelse)}/år · ${TAX_KIND[x.kind]} · ${x.owner === 'begge' ? 'begge' : esc(x.owner)}</div></span>
     <span class="num" style="white-space:nowrap;text-align:right">${x.rente == null ? '<span class="st-crit">rente mangler</span>' : '<b>' + kr(rcx ? rcx.exp : x.rente) + '/år</b>' + (rcx ? '<div class="st-warn" style="font-size:11.5px;font-weight:400">nyt tal</div>' : x.est ? `<div class="muted" style="font-size:11.5px;font-weight:400">${x.calc ? 'beregnet – ikke bekræftet' : `skøn ud fra ${Y - 1}`}</div>` : x.src ? `<div class="muted" style="font-size:11.5px;font-weight:400;max-width:140px;overflow:hidden;text-overflow:ellipsis">${esc(x.src)}</div>` : '')}</span>
-    <button class="btn small ${x.rente == null ? 'primary' : 'ghost'}" data-act="taxLoan" data-l="${x.l.id}" data-y="${Y}">${x.rente == null ? 'Skriv rente' : 'Ret'}</button>${(rc => rc ? `<div class="muted" style="grid-column:1/-1;font-size:12.5px">Før angivet: ${kr(x.rente)}. Ydelsen i budgettet minus afdrag giver ${kr(rc.exp)}.${rc.diff > 0 ? ` Rettes det ikke, kan det give en restskat på ca. ${kr(rc.diff * P.rentVal)}.` : ''}</div>` : '')(rcx)}</div>`; };
+    <button class="btn small ${x.rente == null ? 'primary' : 'ghost'}" data-act="taxLoan" data-l="${x.l.id}" data-y="${Y}">${x.rente == null ? 'Skriv rente' : 'Ret'}</button>${(rc => rc ? `<div class="muted" style="grid-column:1/-1;font-size:12.5px">Før angivet: ${kr(x.rente)}. Ydelsen i budgettet minus afdrag giver ${kr(rc.exp)}.${rc.diff > 0 ? ` Rettes det ikke, kan det give en restskat på ca. ${kr(Math.round(renteSave(rc.diff) / 100) * 100)}.` : ''}</div>` : '')(rcx)}</div>`; };
   const others = t.ty.other || [];
   return `<div class="card" id="taxCard"><h2 style="display:flex;gap:8px;align-items:center"><span style="flex:1">Forskudsopgørelse ${Y} ${stBadge(items.length - done, 'mangler', 'Alt tjekket')}</span><a class="btn small" href="https://skat.dk" target="_blank" rel="noopener">skat.dk ↗</a></h2>
     ${renteBox(t)}
-    <div class="tiles t3">${tile('Rentefradrag', kr(Math.round(tot('rente'))), 'værdi ca. ' + Math.round(P.rentVal * 100) + ' %')}${tile('Andre fradrag', kr(Math.round(tot('lig'))), 'a-kasse, kontingent, kørsel m.m.')}${tile('Skatteværdi i alt', kr(tot('save')), 'ca. pr. år for jer begge')}</div>
+    <div class="tiles t3">${tile('Rentefradrag', kr(Math.round(tot('rente'))), 'værdi ca. ' + Math.round(sum(t.ps.map(p => renteVal(t.per[p].rente, P.rentVal))) / (tot('rente') || 1) * 100) + ' %')}${tile('Andre fradrag', kr(Math.round(tot('lig'))), 'a-kasse, kontingent, kørsel m.m.')}${tile('Skatteværdi i alt', kr(tot('save')), 'ca. pr. år for jer begge')}</div>
     ${t.rest ? (done === items.length ? `<p class="muted" style="font-size:12.5px;margin:10px 0 0">Restskat på ${kr(t.rest)} for ${t.restY} i budgettet – tjeklisten herunder er gennemgået ✓</p>` : `<div class="banner warn">Budgettet har en post med <b>restskat på ${kr(t.rest)}</b> for ${t.restY}. Det tyder på, at forskuddet var for lavt – gennemgå punkterne herunder, især løn og renter.</div>`) : ''}
     <h4 style="margin:12px 0 2px">Tal til skat.dk</h4><div class="muted" style="font-size:12.5px">Beløb pr. person med Skats betegnelser. Fælles lån er delt ligeligt – ret fordelingen under lånet.</div>
     ${t.ps.map(personTable).join('')}
@@ -4319,7 +4322,7 @@ function taxCard(Y){
     ${items.map(i => `<div class="idea" style="padding:6px 0;display:flex;gap:10px;align-items:center">${i.auto === false ? '<span style="width:18px;text-align:center">⬜</span>' : i.auto === true ? '<span style="width:18px;text-align:center">✅</span>' : `<input type="checkbox" data-act="taxCheck" data-k="${i.k}" data-y="${Y}" ${i.done ? 'checked' : ''} style="width:18px;height:18px" aria-label="${esc(i.t)}">`}<span style="flex:1;${i.done ? 'color:var(--ink-3);text-decoration:line-through' : ''}">${esc(i.t)}</span></div>`).join('')}${done === items.length ? '</details>' : ''}
     <div class="muted" style="font-size:12.5px;margin:14px 0 4px">Upload forskudsopgørelsen for <b>jer begge</b> (I har hver jeres), lønsedler med ny løn eller lånenes renteoversigter. Claude læser dem samme aften kl. 19.33 og udfylder renterne.</div>
     ${docsHtml('skat-' + Y)}
-    <p class="muted" style="font-size:12.5px;margin:8px 0 0">Skatteværdien er et skøn (renter ca. ${Math.round(P.rentVal * 100)} %, øvrige fradrag ca. ${(P.ligVal * 100).toFixed(1).replace('.', ',')} %). Satser og lofter ændres hvert år – <button class="btn small ghost" data-act="taxParams">Ret satser</button></p></div>`;
+    <p class="muted" style="font-size:12.5px;margin:8px 0 0">Skatteværdien er et skøn (renter ca. ${Math.round(P.rentVal * 100)} % op til 50.000 kr pr. person og ca. ${Math.round((P.rentVal - .08) * 100)} % derover, øvrige fradrag ca. ${(P.ligVal * 100).toFixed(1).replace('.', ',')} %). Satser og lofter ændres hvert år – <button class="btn small ghost" data-act="taxParams">Ret satser</button></p></div>`;
 }
 function aarsTodo(Y){ const ty = (taxData().years || {})[Y] || {}; return [!(ty.result || {}).kind, ty.commuteLater && !Object.values(ty.commute || {}).some(c => +c.km), ty.otherLater && !(ty.other || []).length].filter(Boolean).length; }
 function aarsBadge(Y){ const n = new Date(); return n.getFullYear() > Y + 1 || (n.getFullYear() === Y + 1 && n.getMonth() >= 2) ? stBadge(aarsTodo(Y), 'mangler', 'Klaret') : '<span class="badge stb">Kommer i marts ' + (Y + 1) + '</span>'; }

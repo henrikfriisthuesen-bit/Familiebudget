@@ -100,9 +100,7 @@ function deficitAdvice(b, fromOverride){
 }
 function adviceHtml(b){
   const a = deficitAdvice(b); if (!a) return '';
-  const who = a.tl.length ? a.tl.map(l => esc(l.name.replace(/^overf(ø|oe)rt fra\s*/i, ''))).join(' og ') : '';
-  return `<div class="banner warn"><b>⚠ Årets resultat bliver ${kr(-a.def)} – målet er 0.</b> ${a.months ? `Forhøj den månedlige overførsel med <b>${kr(a.per)} pr. person</b>${who ? ' (' + who + ')' : ''} fra ${MONL[a.from]} – ${kr(a.total)} i alt pr. måned – så går året i 0 (startsaldoen bliver stående som buffer).` : 'Året er afsluttet – tag højde for underskuddet i næste års budget.'}
-    ${a.months && a.tl.length ? `<div><button class="btn small primary" data-act="applyRaise">Læg forhøjelsen ind i budgettet</button></div>` : ''}</div>`;
+  return `<div class="st-adv">${a.months ? `<span>Sæt <b>${kr(a.per)} mere ind pr. person</b> om måneden fra ${MONL[a.from]}, så går året i 0.</span>${a.tl.length ? '<button class="btn small primary" data-act="applyRaise">Læg ind i budgettet</button>' : ''}` : '<span>Året er afsluttet – tag højde for underskuddet i næste års budget.</span>'}</div>`;
 }
 function raiseModal(){
   const b = B(), a = deficitAdvice(b); if (!a) return;
@@ -301,7 +299,7 @@ function render(){
   if (!B()){
     if (S.dbState === 'loading'){ v.innerHTML = '<div class="empty"><div class="big">⏳</div><p>Henter budget…</p></div>'; return; }
     v.innerHTML = `<div class="empty card"><div class="big">📊</div><h1>Intet budget endnu</h1>
-      <p class="sub">${S.dbState === 'none' ? 'Data kan ikke gemmes i denne visning – åbn appen på claude.ai for at gemme. ' : S.dbState === 'slow' ? 'Kan ikke nå databasen endnu – tjek forbindelsen. ' : ''}Importér jeres budget fra Excel for at komme i gang.</p>
+      <p class="sub keep">${S.dbState === 'none' ? 'Data kan ikke gemmes i denne visning – åbn appen på claude.ai for at gemme. ' : S.dbState === 'slow' ? 'Kan ikke nå databasen endnu – tjek forbindelsen. ' : ''}Importér jeres budget fra Excel for at komme i gang.</p>
       <div class="inline" style="justify-content:center"><button class="btn primary" data-act="import">Importér Excel-budget</button><button class="btn" data-act="restore">Gendan fra sikkerhedskopi</button>${window.STANDALONE ? '<button class="btn" data-act="syncSetup">☁︎ Hent fra GitHub (synk)</button>' : ''}</div></div>`;
     return;
   }
@@ -315,6 +313,10 @@ function render(){
 /* faneblade inde i en fane (fx Spar: Forslag / Lån og bank / Formue) – alle paneler ligger i siden, kun ét vises */
 function segGet(k, opts){ const v = store.get('seg.' + k); return opts.some(o => o[0] === v) ? v : opts[0][0]; }
 function segBar(k, opts, label){ const cur = segGet(k, opts); return `<div class="seg" role="tablist" aria-label="${esc(label || '')}">${opts.map(([v, n, c]) => `<button type="button" role="tab" data-act="seg" data-k="${k}" data-v="${v}" aria-selected="${v === cur}">${n}${c ? ` <b class="sgn">${c}</b>` : ''}</button>`).join('')}</div>`; }
+const isMob = () => innerWidth < 900;
+/* detaljer, der er foldet sammen på mobil (og altid åbne på computer). Valget huskes pr. enhed */
+const mFold = (key, t, html, open) => html ? `<details class="fold mfold" data-mf="${key}" ${!isMob() || open || store.get('mf.' + key) === '1' ? 'open' : ''}><summary>${t}</summary>${html}</details>` : '';
+document.addEventListener('toggle', e => { const k = e.target.dataset && e.target.dataset.mf; if (k && isMob()) store.set('mf.' + k, e.target.open ? '1' : '0'); }, true);
 function segPanel(k, opts, v, html){ return `<div data-segp="${k}:${v}" role="tabpanel" ${segGet(k, opts) === v ? '' : 'hidden'}>${html}</div>`; }
 function segShow(kv){ const [k, v] = kv.split(':'); store.set('seg.' + k, v);
   $$(`[data-segp^="${k}:"]`).forEach(p => { p.hidden = p.dataset.segp !== kv; });
@@ -328,7 +330,7 @@ function addCardToggles(){
     const key = (h.childNodes[0] && h.childNodes[0].textContent || h.textContent).trim().split(/\s+/).slice(0, 3).join(' ');
     if (/^Huskeliste|^Næste/.test(key)) return;
     const b = document.createElement('button'); b.className = 'ctog'; b.type = 'button'; b.dataset.cardkey = key;
-    const upd = () => { const on = c.classList.contains('collapsed'); b.textContent = on ? '▸ Vis' : '▾'; b.title = on ? 'Vis kortet' : 'Fold kortet sammen'; b.setAttribute('aria-expanded', String(!on)); };
+    const upd = () => { const on = c.classList.contains('collapsed'); b.innerHTML = on ? '<span class="hide-m">▸ Vis</span><span class="only-m">›</span>' : '▾'; b.title = on ? 'Vis kortet' : 'Fold kortet sammen'; b.setAttribute('aria-expanded', String(!on)); };
     const dflt = c.dataset.done === '1' || !!c.closest('.olist');
     if (set.has(key) || (dflt && !opened.has(key))) c.classList.add('collapsed'); upd();
     h.addEventListener('click', ev => { if (c.classList.contains('collapsed') && !ev.target.closest('a,button,input,select,label')) b.click(); });
@@ -339,13 +341,14 @@ function addCardToggles(){
 }
 function afterRender(){
   if (S.tab === 'oversigt'){ drawCharts(); addCardToggles(); }
+  const cr = $('.chips.mrow'), con = cr && cr.querySelector('.on'); if (con) cr.scrollLeft = con.offsetLeft - cr.clientWidth / 2 + con.offsetWidth / 2;
   if (window.FBReminders && B()){ try { { const sp = remSplit(remBudget(), false); window.FBReminders(sp.hi.concat(sp.lo).map(x => x[1])); } } catch (e){} }
 }
 let lastW = innerWidth, lastMobile = innerWidth < 900;
 window.addEventListener('resize', () => { clearTimeout(window.__rz); window.__rz = setTimeout(() => {
   const m = innerWidth < 900;
   if (S.tab === 'oversigt' && Math.abs(innerWidth - lastW) > 30) drawCharts();
-  if (S.tab === 'budget' && m !== lastMobile){ const a = document.activeElement; if (!(a && /INPUT/.test(a.tagName))) render(); }
+  if (m !== lastMobile && B()){ const a = document.activeElement; if (!(a && /INPUT/.test(a.tagName))) render(); }
   lastW = innerWidth; lastMobile = m;
 }, 200); });
 
@@ -353,10 +356,10 @@ window.addEventListener('resize', () => { clearTimeout(window.__rz); window.__rz
 function vOverview(){
   const b = B(), c = calc(b);
   let h = `<div class="ovhead"><h1>Oversigt ${esc(S.year)}</h1><details class="menu"><summary aria-label="Flere handlinger">⋯</summary><div class="menu-b"><button class="btn small" data-act="yearReport" data-y="${esc(S.year)}">📋 Årsopgørelse</button><button class="btn small" data-act="goPapers">📎 Upload dokument</button>${S.dl ? '<button class="btn small" data-act="export">⬇ Download Excel</button>' : ''}</div></details></div><p class="sub">${esc(b.title || '')}${recLabel(b) ? ' · afstemt ' + esc(recLabel(b)) : ' · ikke afstemt endnu'}</p>`;
-  h += draftBanner(b) + adviceHtml(b) + statusCard(b, c);
+  h += draftBanner(b) + statusCard(b, c);
   const todo = todoCard(), soon = soonCard();
   h += todo && soon ? `<div class="grid2 ovtop">${todo}${soon}</div>` : todo + soon;
-  h += `<div class="olist">${mfmCard(b, c)}${bufferCard(b, c)}${transfersCard(b)}${chartsCard(b, c)}${compareCard(b)}${outCard()}${endingCard(b)}${papersCard()}${wheelCard()}</div>`;
+  h += `<h3 class="ogh">Tal og udvikling</h3><div class="olist">${mfmCard(b, c)}${chartsCard(b, c)}${compareCard(b)}${outCard()}</div><h3 class="ogh">Praktisk</h3><div class="olist">${transfersCard(b)}${bufferCard(b, c)}${endingCard(b)}${papersCard()}${wheelCard()}</div>`;
   return h;
 }
 /* status: årets resultat, saldo måned for måned og de vigtigste nøgletal */
@@ -370,10 +373,11 @@ function statusCard(b, c){
   return `<div class="card status" id="statusCard"><div class="st-top"><div class="st-res">
       <div class="l">${y < cy ? 'Årets resultat blev' : 'Årets resultat'} <span style="font-weight:400">(mål 0 kr ± ${fmt(DEFICIT_LIMIT)})</span></div>
       <div class="big num ${c.res < -DEFICIT_LIMIT ? 'st-crit' : 'st-good'}">${c.res >= 0 ? '+' : ''}${kr(c.res)}</div>
-      <div class="d">Indtægter ${kr(c.incT)} · udgifter ${kr(c.expT)} · saldo ultimo december ${kr(c.endBal)} (startsaldo ${kr(c.start[0])})</div></div>
+      <div class="d hide-m">Indtægter ${kr(c.incT)} · udgifter ${kr(c.expT)} · saldo ultimo december ${kr(c.endBal)} (startsaldo ${kr(c.start[0])})</div></div>
       ${rc ? `<a class="badge ${rc === 12 ? 'good' : 'acc'} stb" href="#afstem" data-tip="Afvigelse ift. budget ${devRes >= 0 ? '+' : ''}${kr(devRes)}">Afstemt ${rc}/12</a>` : `<a class="badge stb" href="#afstem">Ikke afstemt</a>`}</div>
-    <div class="st-body"><div class="st-chart"><div class="sbars" role="img" aria-label="Saldo ultimo hver måned: laveste ${kr(c.min)} i ${MONL[c.minM]}${negN ? ', ' + negN + ' måned' + (negN > 1 ? 'er' : '') + ' i minus' : ''}">${bars}</div><div class="cap">Saldo på budgetkontoen ved hver måneds udgang</div></div>
-    <div class="st-ms">
+    ${adviceHtml(b)}
+    <div class="st-body"><div class="st-chart"><div class="sbars" role="img" aria-label="Saldo ultimo hver måned: laveste ${kr(c.min)} i ${MONL[c.minM]}${negN ? ', ' + negN + ' måned' + (negN > 1 ? 'er' : '') + ' i minus' : ''}">${bars}</div><div class="cap"><span class="hide-m">Saldo på budgetkontoen ved hver måneds udgang</span><span class="only-m">Saldo ved månedens udgang · lavest <b class="${low ? 'st-crit' : c.min < 0 ? 'st-warn' : ''}">${kr(c.min)}</b> i ${MONL[c.minM]}</span></div></div>
+    ${mFold('stms', 'Flere tal', `<div class="st-ms">
       ${ms('Laveste saldo', kr(c.min), MONL[c.minM], low ? 'st-crit' : c.min < 0 ? 'st-warn' : '')}
       ${cr ? ms('Fri på kassekreditten', kr(cr + Math.min(0, c.min)), 'når saldoen er lavest · af ' + kr(cr)) : ms('Måneder i minus', String(negN), negN ? 'se Buffer' : 'ingen', negN ? 'st-crit' : '')}
       ${ms('Ultimo december', kr(c.endBal), 'startsaldo ' + kr(c.start[0]) + ' · overføres til ' + (y + 1), c.endBal < 0 ? 'st-crit' : '')}
@@ -381,7 +385,8 @@ function statusCard(b, c){
         const tl = incTransfers(b), trY = tl.reduce((t, l) => t + sum(l.amounts), 0); if (!tl.length) return ms('Udgifter pr. md', kr(needM), 'gennemsnit · indtægter ' + kr(avgInc));
         const trM = trY / 12, needTr = (trY - c.res) / 12, diff = trM - needTr;
         return ms('Overførsel pr. md', kr(trM), `${tl.length > 1 ? 'I alt fra ' + tl.map(l => esc(l.name.replace(/^overf(ø|oe)rt fra\s*/i, ''))).join(' og ') : esc(tl[0].name)} · behov for resultat 0: ${kr(needTr)} · ${diff >= 0 ? kr(diff) + '/md i overskud' : kr(-diff) + '/md for lidt'}`, c.res < -DEFICIT_LIMIT ? 'st-crit' : ''); })()}
-    </div></div></div>`;
+      <div class="ms only-m"><div class="l">Indtægter og udgifter</div><div class="d">${kr(c.incT)} ind · ${kr(c.expT)} ud i ${esc(S.year)}</div></div>
+    </div>`)}</div></div>`;
 }
 /* huskeliste + årsskifte i ét kort; klarede punkter foldes væk */
 function yeRow(i, st){ return `<div class="idea" style="padding:7px 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap">${i.man ? `<input type="checkbox" data-act="yeCheck" data-y="${st.y}" data-k="${i.k}" ${i.done ? 'checked' : ''} aria-label="${esc(i.t)}" style="width:18px;height:18px">` : `<span aria-hidden="true" style="width:18px;text-align:center">${i.done ? '✅' : '◌'}</span>`}<span style="flex:1;min-width:180px;${i.done ? 'color:var(--ink-3);text-decoration:line-through' : ''}">${esc(i.t)}</span>${i.done ? '' : i.act}</div>`; }
@@ -402,10 +407,10 @@ function todoCard(){
 function soonCard(){
   const ev = wheelEvents().filter(e => !e.done); if (!ev.length) return '';
   const now = new Date(); let list = ev.filter(e => (e.d - now) / 864e5 <= 30).slice(0, 5); const near = list.length;
-  if (!near) list = ev.slice(0, 2);
+  if (!near) list = ev.slice(0, 2); const rest = isMob() ? Math.max(0, list.length - 3) : 0; if (rest) list = list.slice(0, 3);
   return `<div class="card" id="soonCard"><h2>${near ? 'Næste 30 dage' : 'Næste datoer'}</h2>
-    ${list.map(e => `<div class="soon"><span class="sd"><b>${e.d.getDate()}</b><small>${MON[e.d.getMonth()].toUpperCase()}</small></span><span class="pn">${esc(e.t)}${e.note ? `<div class="muted" style="font-size:12.5px">${esc(e.note)}</div>` : ''}</span><span class="eva">${evAct(e)}</span></div>`).join('')}
-    <a class="btn small" href="#oversigt/wheelCard">Hele årshjulet (${ev.length} datoer)</a></div>`;
+    ${list.map(e => `<div class="soon"><span class="sd"><b>${e.d.getDate()}</b><small>${MON[e.d.getMonth()].toUpperCase()}</small></span><span class="pn">${esc(isMob() && e.up ? e.t.replace(/^Upload:\s*/, '') : e.t)}${e.note ? `<div class="muted hide-m" style="font-size:12.5px">${esc(e.note)}</div>` : ''}</span><span class="eva ${e.miss && e.miss.length > 1 ? 'two' : ''}">${evAct(e)}</span></div>`).join('')}
+    <a class="btn small ghost" href="#oversigt/wheelCard">${rest ? `${rest} mere i årshjulet` : 'Hele årshjulet'} (${ev.length} datoer)</a></div>`;
 }
 /* måned for måned: saldo, kategorier (totaloverblik) og største betalinger i ét kort */
 const MFM = [['saldo', 'Saldo'], ['kat', 'Kategorier'], ['top', 'Største betalinger']];
@@ -418,14 +423,14 @@ function mfmCard(b, c){
     <tr><td>Resultat</td>${c.inc.map((v, m) => `<td class="num ${v - c.exp[m] < 0 ? 'neg' : ''}">${fmt(v - c.exp[m])}</td>`).join('')}<td class="num">${fmt(c.res)}</td></tr>
     <tr class="tot"><td>Saldo ultimo</td>${c.end.map(v => `<td class="num ${v < 0 ? 'neg' : ''}">${fmt(v)}</td>`).join('')}<td class="num">${fmt(c.endBal)}</td></tr>
   </tbody></table></div>`;
-  return `<div class="card" id="mfmCard"><h2>Måned for måned <span class="hint">laveste saldo ${kr(c.min)} i ${MONL[c.minM]}${neg ? ` · ${neg} i minus` : ''}</span></h2>
+  return `<div class="card" id="mfmCard"><h2>Måned for måned <span class="hint">lavest ${kr(c.min)} i ${MONL[c.minM]}<span class="hide-m">${neg ? ` · ${neg} i minus` : ''}</span></span></h2>
     ${segBar('mfm', MFM, 'Visning')}
     ${segPanel('mfm', MFM, 'saldo', saldo)}${segPanel('mfm', MFM, 'kat', totalCard(b, c, true))}${segPanel('mfm', MFM, 'top', wheel(b, c))}</div>`;
 }
 function chartsCard(b, c){
   const cats = b.categories.filter(x => x.type !== 'income').map(x => ({n: x.name, v: sum(c.byCat[x.id]), id: x.id})).sort((a, b) => b.v - a.v);
   const max = Math.max(1, ...cats.map(x => x.v));
-  return `<div class="card" id="chartsCard"><h2>Grafer <span class="hint">saldo, indtægter og udgifter, kategorier</span></h2>
+  return `<div class="card" id="chartsCard"><h2>Grafer <span class="hint">saldo og kategorier</span></h2>
     <div class="grid2"><div><h3 class="gh">Saldo ultimo måned <span class="hint">budgetkontoen efter alle betalinger</span></h3>${saldoSummary(b, c)}<div class="chart" id="chSaldo"></div></div>
     <div><h3 class="gh">Indtægter og udgifter pr. måned</h3><div class="legend"><span><i style="background:var(--s1)"></i>Indtægter</span><span><i style="background:var(--s2)"></i>Udgifter</span></div><div class="chart" id="chIE"></div></div></div>
     <h3 class="gh" style="margin-top:18px">Udgifter pr. kategori <span class="hint">pr. år</span></h3>
@@ -439,7 +444,7 @@ function compareCard(b){
     const pct = (d, a) => a ? ' <span class="muted" style="font-size:11.5px">' + (d > 0 ? '+' : '') + Math.round(d / a * 100) + ' %</span>' : '';
     const lc = allLines(Bb).map(({l, c: cat}) => { const pl = findLineIn(A, l.id); return {n: l.name, cat, d: sum(l.amounts) - (pl ? sum(pl.l.amounts) : 0)}; }).filter(x => Math.abs(x.d) >= 100).sort((p, q) => Math.abs(q.d) - Math.abs(p.d)).slice(0, 8);
     const dr = cb.res - ca.res;
-    return `<div class="card" id="cmpCard"><h2>${prev ? 'Sammenlignet med ' + ya : 'Budget ' + yb + ' mod ' + ya} <span class="hint">resultat ${ca.res >= 0 ? '+' : ''}${kr(ca.res)} → ${cb.res >= 0 ? '+' : ''}${kr(cb.res)}</span></h2><div class="tscroll"><table class="t"><thead><tr><th>Kategori</th><th>${ya}</th><th>${yb}</th><th>Ændring</th></tr></thead><tbody>
+    return `<div class="card" id="cmpCard"><h2>${prev ? 'Sammenlignet med ' + ya : 'Budget ' + yb + ' mod ' + ya} <span class="hint"><span class="hide-m">resultat </span>${ca.res >= 0 ? '+' : ''}${fmt(ca.res)} → ${cb.res >= 0 ? '+' : ''}${kr(cb.res)}</span></h2><div class="tscroll"><table class="t"><thead><tr><th>Kategori</th><th>${ya}</th><th>${yb}</th><th>Ændring</th></tr></thead><tbody>
       ${rows.map(r => `<tr><td>${esc(r.n)}</td><td class="num">${fmt(r.a)}</td><td class="num">${fmt(r.v)}</td><td class="num">${r.d === 0 ? '–' : (r.d > 0 ? '+' : '') + fmt(r.d) + pct(r.d, r.a)}</td></tr>`).join('')}
       <tr class="tot"><td>Resultat</td><td class="num">${fmt(ca.res)}</td><td class="num">${fmt(cb.res)}</td><td class="num">${(dr > 0 ? '+' : '') + fmt(dr)}</td></tr>
       <tr><td>Startsaldo</td><td class="num">${fmt(ca.start[0])}</td><td class="num">${fmt(cb.start[0])}</td><td></td></tr>
@@ -656,7 +661,7 @@ function transfersCard(b){
   const chg = (x, c) => { const st = trState(b.year, x.l.id, c), ok = st.dn || st.past;
     return `<span class="trc"><span class="flag ${ok ? '' : c.to > c.from ? 'up' : 'dn'}" title="Første gang ${bankDayTxt(st.d)} (sidste bankdag)">${ok ? '✓ ' : ''}Fra ${MONL[c.m]}: ${fmt(c.from)} → ${fmt(c.to)}${st.dn ? ' · rettet ' + esc(dkDate(st.dn)) : st.past ? ' · gennemført' : ''}</span>${st.dn ? `<button class="btn small ghost" data-act="trUndo" data-y="${esc(st.k)}" title="Markér som ikke rettet">Fortryd</button>` : st.open ? `<button class="btn small primary" data-act="trDone" data-y="${esc(st.k)}" title="Markér som rettet i netbanken">Rettet ✓</button>` : ''}</span>`; };
   const row = x => `<div class="trrow"><span class="trn">${esc(x.l.name)}</span><span class="num tra">${amt(x)}</span>${x.ch.length ? `<span class="trcs">${x.ch.map(c => chg(x, c)).join('')}</span>` : ''}</div>`;
-  return `<div class="card" id="trCard" data-done="${nCh ? 0 : 1}"><h2>Faste overførsler i netbanken ${nCh ? stBadge(nCh, 'skal rettes') : stBadge(0, '', nAll ? 'Alt rettet' : 'Ingen ændringer')}<span class="hint">${esc(b.year)} · sidste bankdag i måneden</span></h2>
+  return `<div class="card" id="trCard" data-done="${nCh ? 0 : 1}"><h2>Faste overførsler ${nCh ? stBadge(nCh, 'skal rettes') : stBadge(0, '', nAll ? 'Alt rettet' : 'Ingen ændringer')}<span class="hint">${esc(b.year)} · sidste bankdag i måneden</span></h2>
     ${nCh ? `<div class="banner warn"><b>${nCh} ${nCh > 1 ? 'overførsler' : 'overførsel'} skal rettes i banken</b> – tryk “Rettet ✓”, når det er gjort i netbanken.</div>` : nAll ? `<p class="st-good" style="margin:0 0 6px">✓ Alle ændringer i ${esc(b.year)} er rettet i netbanken.</p>` : `<p class="muted" style="margin:0 0 6px">Ingen af de faste overførsler ændrer sig i ${esc(b.year)}.</p>`}
     <div class="trgrid">${G.map(([k, t]) => { const g = list.filter(x => x.dir === k); return g.length ? `<div><h4 style="margin:10px 0 2px">${t}</h4>${g.map(row).join('')}</div>` : ''; }).join('')}</div>
     <p class="muted" style="font-size:12.5px;margin:8px 0 0">Poster uden mærke er uændrede. Poster der trækkes fra lønkontoen, markeres i postens indstillinger (“Trækkes fra lønkontoen”).</p></div>`;
@@ -758,6 +763,8 @@ function catsInit(b){ if (innerWidth >= 900 || store.get('budget.closedInit')) r
 const foldTxt = b => b.categories.some(c => !closedCats.has(c.id)) ? '▾ Fold alle kategorier sammen' : '▸ Fold alle kategorier ud';
 function vBudget(){
   const b = B(), c = calc(b), mobile = innerWidth < 900; catsInit(b);
+  const extra = `${(a => a && a.months && a.tl.length ? `<button class="btn small" data-act="applyRaise">Få året i 0</button>` : '')(deficitAdvice(b))}
+    <button class="btn small" data-act="known" title="Notér kendte prisstigninger til næste år">↗ Priser ${+S.year + 1}${(n => n ? ' (' + n + ')' : '')(allLines(b).filter(({l}) => knownChange(l, +S.year + 1)).length)}</button>`;
   let h = `<h1>Budget ${esc(S.year)}</h1><p class="sub">Ret beløb direkte – alt gemmes automatisk. Tryk på en post for at bruge hurtigudfyld, noter m.m.</p>
   <div class="card"><details class="fold" id="bSet"><summary>Startsaldo ${kr(startOf(b))} <span class="muted" style="font-weight:400;font-size:12.5px">· husstand og afstemt</span></summary><div class="row3" style="margin-top:10px">
     <label class="field">Husstand<input class="inp" data-bf="title" value="${esc(b.title || '')}"></label>
@@ -768,13 +775,12 @@ function vBudget(){
   </div></details>
   <div class="toolbar" style="margin:12px 0 0">
     <span class="badge ${c.res < -DEFICIT_LIMIT ? 'crit' : 'acc'}">Årets resultat <b class="num" data-tot="res">${(c.res >= 0 ? '+' : '') + kr(c.res)}</b> <span style="font-weight:400">· mål 0</span></span>
-    <span class="badge">${(b.rec || []).every(Boolean) ? 'Saldo ultimo dec.' : 'Forventet saldo ultimo dec.'} <b class="num" data-tot="endBal">${kr(c.endBal)}</b></span>
+    <span class="badge">${(b.rec || []).every(Boolean) || mobile ? 'Saldo ultimo dec.' : 'Forventet saldo ultimo dec.'} <b class="num" data-tot="endBal">${kr(c.endBal)}</b></span>
     <span style="flex:1"></span>
     ${mobile ? `<span class="seg" role="group" aria-label="Visning"><button class="btn small ${store.get('budget.view') !== 'grid' ? 'primary' : ''}" data-act="bview" data-v="list">☰ Liste</button><button class="btn small ${store.get('budget.view') === 'grid' ? 'primary' : ''}" data-act="bview" data-v="grid">▦ Skema</button></span>` : ''}
     <button class="btn small primary" data-act="newPost">+ Ny post</button>
-    ${(a => a && a.months && a.tl.length ? `<button class="btn small" data-act="applyRaise">Få året i 0</button>` : '')(deficitAdvice(b))}
-    <button class="btn small" data-act="known" title="Notér kendte prisstigninger til næste år">↗ Priser ${+S.year + 1}${(n => n ? ' (' + n + ')' : '')(allLines(b).filter(({l}) => knownChange(l, +S.year + 1)).length)}</button>
-    <details class="menu"><summary class="btn small" aria-label="Flere funktioner">⋯ Mere</summary><div class="menu-pop">
+    ${mobile ? '' : extra}
+    <details class="menu"><summary class="btn small" aria-label="Flere funktioner">⋯ Mere</summary><div class="menu-pop">${mobile ? extra : ''}
       <button class="btn small" data-act="code">📋 Indsæt kode fra Claude</button>
       <button class="btn small" data-act="addCat">+ Ny kategori</button>
       <button class="btn small" data-act="cleanup">🧹 Ryd op i poster uden beløb</button>
@@ -809,7 +815,7 @@ function budgetList(b){
     const closed = !act && closedCats.has(cat.id);
     h += `<section class="cat ${closed ? 'closed' : ''}" data-cat="${cat.id}"><div class="card">
       <div class="cathead" data-act="toggleCat" data-c="${cat.id}"><svg class="caret" width="14" height="14" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2.4" fill="none" stroke-linecap="round"/></svg>
-        <h3><span class="cn">${esc(cat.name)}</span> <span class="flag">${TYPES[cat.type] || ''}</span>${resetsYearly(cat) ? '<span class="flag" title="Nulstilles ved nyt budgetår – kun faste poster bevares">↺ nyt år</span>' : ''}</h3><span class="tot num" data-tot="c:${cat.id}:t">${kr(sum(c.byCat[cat.id]))}</span>
+        <h3><span class="cn">${esc(cat.name)}</span> <span class="flag hide-m">${TYPES[cat.type] || ''}</span>${resetsYearly(cat) ? '<span class="flag hide-m" title="Nulstilles ved nyt budgetår – kun faste poster bevares">↺ nyt år</span>' : ''}</h3><span class="tot num" data-tot="c:${cat.id}:t">${kr(sum(c.byCat[cat.id]))}</span>
         <button class="btn ghost small" data-act="editCat" data-c="${cat.id}" aria-label="Redigér kategori">⋯</button></div>
       <div class="catbody">`;
     if (!mobile){
@@ -951,11 +957,11 @@ function riseCard(b){
   const totUp = sum(up.map(x => x.dy)), totDn = sum(dn.map(x => -x.dy)), c = calc(b);
   const what = x => x.isNew ? `Ny post: ${fmt(x.ns.amt)} kr ${schedLabel(x.ns)}` : x.var || x.inc ? `${fmt(x.ot)} → <b>${fmt(x.nt)} kr</b> i alt (${py} → ${b.year})` : x.nm === x.om ? `${fmt(x.nm)} kr pr. betaling, men ${x.ns.n} betalinger mod ${x.os.n} i ${py} · ${schedLabel(x.ns)}` : x.nm < x.om && x.ns.n > x.os.n ? `${fmt(x.om)} → <b>${fmt(x.nm)} kr</b> pr. betaling, men ${x.ns.n} betalinger mod ${x.os.n} i ${py} · ${schedLabel(x.ns)}` : `${fmt(x.om)} → <b>${fmt(x.nm)} kr</b> pr. betaling · ${schedLabel(x.ns)}`;
   const row = x => `<div class="idea" style="padding:8px 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:170px"><b>${esc(x.l.name)}</b> <span class="muted" style="font-size:12.5px">· ${esc(x.c.name)}</span>${sal.includes(x) ? ' <span class="flag up">↔ lønkonto</span>' : ''}<div style="font-size:13.5px">${what(x)}</div></span><span style="display:flex;gap:6px;align-items:center;margin-left:auto"><span class="num ${x.inc ? 'st-crit' : ''}" style="font-weight:600;white-space:nowrap">${x.inc ? '−' : '+'}${fmt(Math.abs(x.dy))} kr/år</span><button class="btn small ghost" data-act="editLine" data-c="${x.c.id}" data-l="${x.l.id}">Ret</button></span></div>`;
-  return `<div class="card"><h2>Forhøjet i ${esc(b.year)} <span class="hint">i forhold til ${py}</span></h2>
-    <p style="margin:0 0 6px">${up.length} post${up.length === 1 ? '' : 'er'} stiger med i alt <b>${kr(totUp)}/år</b> (ca. ${kr(totUp / 12)}/md)${dn.length ? `, og ${dn.length} indtægt${dn.length === 1 ? '' : 'er'} falder med ${kr(totDn)}/år` : ''}.</p>
+  return `<div class="card rise"><h2 class="hide-m">Forhøjet i ${esc(b.year)} <span class="hint">i forhold til ${py}</span></h2>
+    ${mFold('rise' + b.year, `Forhøjet i ${esc(b.year)} <span class="muted" style="font-weight:400">+${kr(totUp)}/år</span>${salOpen.length ? ' <span class="badge warn stb">⚠ overførsel</span>' : ''}`, `<p style="margin:0 0 6px">${up.length} post${up.length === 1 ? '' : 'er'} stiger med i alt <b>${kr(totUp)}/år</b> (ca. ${kr(totUp / 12)}/md)${dn.length ? `, og ${dn.length} indtægt${dn.length === 1 ? '' : 'er'} falder med ${kr(totDn)}/år` : ''}.</p>
     ${salOpen.length ? `<div class="banner warn">↔ <b>Ret den faste overførsel til lønkontoen</b> for ${salOpen.map(x => `${esc(x.l.name)} (${x.isNew || x.var || x.nm === x.om ? fmt(x.nt) + ' kr i alt' : fmt(x.om) + ' → ' + fmt(x.nm) + ' kr ' + schedLabel(x.ns)})`).join(', ')} – ${salOpen.length > 1 ? 'de' : 'den'} trækkes fra lønkontoen og betales tilbage fra budgetkontoen.</div>` : ''}
-    <p class="muted" style="font-size:13px;margin:6px 0">${c.res < -DEFICIT_LIMIT ? `Med de nuværende overførsler giver ${esc(b.year)} et resultat på <b>${kr(c.res)}</b> (målet er 0). Tryk på “Få året i 0” for at hæve overførslen.` : `Med de nuværende overførsler giver ${esc(b.year)} et resultat på ${c.res >= 0 ? '+' : ''}${kr(c.res)} (mål 0 ± ${fmt(DEFICIT_LIMIT)}), så de faste overførsler fra lønkonto til budgetkonto kan blive som de er.`}</p>
-    <details class="fold" ${b.draft ? 'open' : ''}><summary>Vis de ${list.length} poster</summary>${list.map(row).join('')}</details></div>`;
+    <p class="muted" style="font-size:13px;margin:6px 0">${c.res < -DEFICIT_LIMIT ? `Med de nuværende overførsler giver ${esc(b.year)} et resultat på <b>${kr(c.res)}</b> (målet er 0). Tryk på “Få året i 0”${isMob() ? ' under ⋯ Mere' : ''} for at hæve overførslen.` : `Med de nuværende overførsler giver ${esc(b.year)} et resultat på ${c.res >= 0 ? '+' : ''}${kr(c.res)} (mål 0 ± ${fmt(DEFICIT_LIMIT)}), så de faste overførsler fra lønkonto til budgetkonto kan blive som de er.`}</p>
+    <details class="fold" ${b.draft ? 'open' : ''}><summary>Vis de ${list.length} poster</summary>${list.map(row).join('')}</details>`, b.draft)}</div>`;
 }
 
 /* ---------- PRISÆNDRINGER FUNDET I MAILS / KODER ---------- */
@@ -1499,17 +1505,19 @@ function filterSummary(b){
 }
 function filterBar(b, rec){
   const f = S.f;
-  return `<div class="card fbar" style="padding:12px"><div class="fgrid">
+  const nf = (f.cat ? 1 : 0) + (f.kind ? 1 : 0);
+  return `<div class="card fbar ${filterActive() ? 'act' : ''} ${store.get('flt.open') === '1' ? 'open' : ''}" style="padding:12px"><div class="fgrid">
     <input type="search" class="inp" data-flt="q" value="${esc(f.q)}" placeholder="Søg på post, note, selskab eller beløb…" aria-label="Søg poster" enterkeyhint="search">
+    <button class="btn only-m" data-act="fltTog" aria-expanded="${store.get('flt.open') === '1'}">Filtre${nf ? ` (${nf})` : ''}</button>
     <select class="inp" data-flt="cat" aria-label="Kategori"><option value="">Alle kategorier</option>${b.categories.map(c => `<option value="${c.id}" ${f.cat === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
     <select class="inp" data-flt="kind" aria-label="Filter">${FKINDS.filter(k => !(rec && k[0] === 'month')).map(([k, n]) => `<option value="${k}" ${f.kind === k ? 'selected' : ''}>${n}</option>`).join('')}</select>
     ${f.kind === 'month' && !rec ? `<select class="inp" data-flt="m" aria-label="Måned">${MONL.map((x, i) => `<option value="${i}" ${+f.m === i ? 'selected' : ''}>${x}</option>`).join('')}</select>` : ''}
-  </div><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:8px"><div class="fsum muted" id="fsum" style="margin:0;flex:1">${filterSummary(b)}</div>${zeroToggle(b, rec)}</div></div>`;
+  </div><div class="ffoot"><div class="fsum muted" id="fsum" style="margin:0;flex:1">${filterSummary(b)}</div>${zeroToggle(b, rec)}</div></div>`;
 }
 function refreshList(){
   const b = B(); if (!b) return; const fl = $('#flist'); if (!fl) return;
   fl.innerHTML = S.tab === 'afstem' ? recList(b, curRecMonth(b)) : budgetList(b);
-  const fs = $('#fsum'); if (fs) fs.innerHTML = filterSummary(b);
+  const fs = $('#fsum'); if (fs){ fs.innerHTML = filterSummary(b); const fb = fs.closest('.fbar'); if (fb) fb.classList.toggle('act', !!filterActive()); }
 }
 
 /* ---------- RECONCILE ---------- */
@@ -1525,12 +1533,12 @@ const planOf = (l, m) => l.plan && l.plan[m] != null ? +l.plan[m] : (+l.amounts[
 function vReconcile(){
   const b = B(), m = curRecMonth(b), done = isRec(b, m), Mn = MONL[m][0].toUpperCase() + MONL[m].slice(1);
   let h = `<h1>Afstem ${MONL[m]} ${esc(S.year)}</h1><p class="sub">1. Ret beløbene til det, der faktisk skete. 2. Tjek saldoen mod banken. 3. Markér måneden som afstemt.</p>
-  <div class="chips">${MON.map((mn, i) => `<button class="chip ${isRec(b, i) ? 'done' : ''} ${i === m ? 'on' : ''}" data-act="recMonth" data-m="${i}">${isRec(b, i) ? '✓ ' : ''}${mn}</button>`).join('')}</div>
+  <div class="chips mrow">${MON.map((mn, i) => `<button class="chip ${isRec(b, i) ? 'done' : ''} ${i === m ? 'on' : ''}" data-act="recMonth" data-m="${i}">${isRec(b, i) ? '✓ ' : ''}${mn}</button>`).join('')}</div>
   <div class="card" id="recTop">${recTop(b, m)}</div>
-  <div class="toolbar">
-    <button class="btn small" data-act="newPost" data-m="${m}">+ Ny post</button>
-    <button class="btn small" data-act="shot">📷 Skærmbillede fra banken</button>
-    <button class="btn small" data-act="csv">⇪ Importér kontoudtog</button>
+  <div class="toolbar rtb">
+    <button class="btn small" data-act="newPost" data-m="${m}"><span class="tl-l">+ Ny post</span><span class="tl-s">+ Post</span></button>
+    <button class="btn small" data-act="shot">📷 <span class="tl-l">Skærmbillede fra banken</span><span class="tl-s">Skærmbillede</span></button>
+    <button class="btn small" data-act="csv">⇪ <span class="tl-l">Importér kontoudtog</span><span class="tl-s">Kontoudtog</span></button>
     </div>` + primoCard(b, m) + filterBar(b, true) + `<div id="flist">${recList(b, m)}</div>`;
   h += `<div class="card" id="recSum">${recSummary(b, m)}</div>`;
   return h;
@@ -1542,18 +1550,20 @@ function recTop(b, m){
   return `<div class="rt-l"><b>${done ? `<span class="st-good">✓ ${Mn} er afstemt</span>` : `${Mn} er ikke afstemt`}</b><span class="muted">${nd ? `${nd} post${nd > 1 ? 'er' : ''} afviger fra budgettet` : 'Alle poster følger budgettet'} · ${diff == null ? 'banksaldo mangler' : diff === 0 ? '<span class="st-good">saldoen stemmer</span>' : `<span class="st-crit">${kr(Math.abs(diff))} i difference</span>`}</span></div>
     <div class="rt-b">${nd || on ? `<button class="btn small" data-act="recDev" aria-pressed="${on}">${on ? 'Vis alle poster' : 'Vis kun afvigelser'}</button>` : ''}<button class="btn small ${done ? '' : 'primary'}" data-act="recEnd">${done ? 'Se opsummering ↓' : 'Saldo og afslutning ↓'}</button></div>`;
 }
+const recShut = new Set(); // kategorier, der er foldet sammen under afstemning (måned:kategori)
 function recList(b, m){
   let h = '', shown = 0; const empty = [];
   for (const cat of b.categories){
     const rows = cat.lines.filter(l => (!hideZero.afstem || keepVisible(l) || !isZeroLine(l, m)) && matchLine(l, cat, m));
     shown += rows.length;
     if (!rows.length){ if (!filterActive()) empty.push(cat); continue; }
-    h += `<div class="card" style="padding:0;overflow:hidden"><div class="cathead" style="cursor:default"><h3>${esc(cat.name)}</h3><button class="btn ghost small" data-act="newPost" data-m="${m}" data-c="${cat.id}" aria-label="Ny post i ${esc(cat.name)}">+ Ny post</button></div><table class="rc"><colgroup><col><col class="c-b"><col class="c-f"><col class="c-d"><col class="c-a"></colgroup><thead><tr><th>Post</th><th class="hide-s">Budget</th><th>Faktisk</th><th><span class="tl-l">Afvigelse</span><span class="tl-s">Afv.</span></th><th></th></tr></thead><tbody>
+    const ndv = rows.filter(l => planOf(l, m) !== (+l.amounts[m] || 0)).length, shut = !filterActive() && recShut.has(m + ':' + cat.id);
+    h += `<div class="card rcat ${shut ? 'shut' : ''}" style="padding:0;overflow:hidden"><div class="cathead" data-act="recShut" data-m="${m}" data-c="${cat.id}"><svg class="caret" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2.4" fill="none" stroke-linecap="round"/></svg><h3><span class="cn">${esc(cat.name)}</span><span class="hint">${rows.length} post${rows.length === 1 ? '' : 'er'}${ndv ? ` · ${ndv} afviger` : ''}</span></h3><button class="btn ghost small" data-act="newPost" data-m="${m}" data-c="${cat.id}" aria-label="Ny post i ${esc(cat.name)}"><span class="tl-l">+ Ny post</span><span class="tl-s">+</span></button></div><table class="rc"><colgroup><col><col class="c-b"><col class="c-f"><col class="c-d"><col class="c-a"></colgroup><thead><tr><th>Post</th><th class="hide-s">Budget</th><th>Faktisk</th><th><span class="tl-l">Afvigelse</span><span class="tl-s">Afv.</span></th><th></th></tr></thead><tbody>
       ${rows.map(l => { const p = planOf(l, m), a = +l.amounts[m] || 0, d = a - p;
         return `<tr class="${d ? 'changed' : ''} ${!a && !p ? 'zero' : ''}"><td>${esc(l.name)}<div class="muted pl-s" style="font-size:11.5px">budget ${fmt(p)}</div></td><td class="num hide-s">${fmt(p)}</td>
           <td><input class="num" inputmode="decimal" data-rcl="${l.id}" data-c="${cat.id}" value="${kr0(a)}" placeholder="0" aria-label="${esc(l.name)} faktisk ${MONL[m]}"></td>
           <td class="num" data-dv="${l.id}">${devTxt(d, cat.type)}</td>
-          <td><button class="btn ghost small" data-act="recBulk" data-c="${cat.id}" data-l="${l.id}" data-m="${m}" title="Brug eller ret beløbet i flere måneder" aria-label="Ret flere måneder for ${esc(l.name)}"><span class="tl-l">⇉ Flere måneder</span><span class="tl-s">⇉ Flere</span></button></td></tr>`; }).join('')}
+          <td><button class="btn ghost small" data-act="recBulk" data-c="${cat.id}" data-l="${l.id}" data-m="${m}" title="Brug eller ret beløbet i flere måneder" aria-label="Ret flere måneder for ${esc(l.name)}"><span class="tl-l">⇉ Flere måneder</span><span class="tl-s">⋯</span></button></td></tr>`; }).join('')}
     </tbody></table></div>`;
   }
   if (empty.length) h += `<div class="card"><h2 style="margin-bottom:8px">Uden beløb i ${MONL[m]} <span class="hint">tryk for at tilføje en post</span></h2><div class="inline" style="flex-wrap:wrap">${empty.map(c => `<button class="btn small" data-act="newPost" data-m="${m}" data-c="${c.id}">+ ${esc(c.name)}</button>`).join('')}</div></div>`;
@@ -1575,6 +1585,7 @@ function primoCard(b, m){
     ? `<p class="st-warn" style="margin:8px 0 0;font-size:13px">⚠ Banken stod på ${kr(p.pBank)} ultimo ${esc(pn)} – ${kr(Math.abs(p.pDiff))} ${p.pDiff > 0 ? 'mere' : 'mindre'} end saldo primo. Afstem ${esc(pn)} først, så ${MONL[m]} starter rigtigt.</p>` : '';
   const ok = p.pDiff != null && Math.abs(p.pDiff) <= REC_ROUND ? `<p class="st-good" style="margin:8px 0 0;font-size:13px">✓ Banken stod på ${kr(p.pBank)} ultimo ${esc(pn)} – det passer med saldo primo.</p>` : '';
   const ask = p.hasPrev ? `<label class="field" style="margin:10px 0 0;max-width:280px">Saldo i banken ultimo ${esc(pn)}<input class="inp num" inputmode="decimal" data-pbank="${m}" value="${p.pBank == null ? '' : fmt(p.pBank)}" placeholder="tjek i netbanken"></label>` : '';
+  if (isMob() && !warn && p.prevRec !== false) return `<div class="card primo pf"><details class="fold mfold" data-mf="primo" ${store.get('mf.primo') === '1' ? 'open' : ''}><summary>Saldo primo ${MONL[m]} <b class="num">${kr(p.val)}</b>${p.prevRec ? ' <span class="st-good">✓</span>' : ''}</summary><small class="muted">${esc(p.src)}${recTxt}</small>${ask}${ok}</details></div>`;
   return `<div class="card primo"><div class="primo-l"><span class="muted">Saldo primo ${MONL[m]} ${esc(S.year)}</span><b class="num">${kr(p.val)}</b><small class="muted">${esc(p.src)}${recTxt}</small></div>${ask}${warn}${ok}</div>`;
 }
 /* ---------- HJÆLP NÅR SALDOEN IKKE STEMMER ---------- */
@@ -2284,7 +2295,7 @@ function reviewCard(){
   else body = `<p style="margin:0">${r.lastSwitch ? 'Seneste skift: <b>' + dkDate(r.lastSwitch) + '</b> · ' : ''}Næste gennemgang: <b>${dkDate(st.due)}</b>${r.snoozedUntil ? ` <span class="badge">udsat</span>` : ''}${st.isDue ? ' <span class="badge acc">nu</span>' : ` <span class="muted">(om ${st.daysLeft > 60 ? Math.round(st.daysLeft / 30.4) + ' måneder' : st.daysLeft + ' dage'})</span>`}</p>
     <div class="toolbar" style="margin:10px 0 0"><button class="btn small ${st.isDue ? 'primary' : ''}" data-act="revOpen">${st.isDue ? 'Start gennemgang' : 'Gennemgå nu'}</button>${st.isDue ? '<button class="btn small" data-act="revKeepNow">Behold – næste om 1 år</button>' : ''}${st.isDue && st.canSnooze ? '<button class="btn small ghost" data-act="revSnooze">Udsæt</button>' : ''}<button class="btn small ghost" data-act="revSetSwitch">Ret dato for skift</button></div>`;
   const rv = S.review && S.review.text ? `<details class="fold" style="margin-top:10px"><summary>Seneste gennemgang fra Claude (${esc(dkDate(S.review.date))})</summary><div class="ai" style="margin-top:6px">${md(S.review.text)}</div></details>` : '';
-  return `<div class="card"><h2>Forsikringsgennemgang ${st ? (st.isDue ? '<span class="badge acc stb">Tid til gennemgang – hvis I vil</span>' : stBadge(0, '', 'Næste ' + dkDate(st.due))) : ''}<span class="hint">hvert ${REVIEW_YEARS}. år efter skift · månedlig betaling hos forsikringsselskaber</span></h2>${body}${rv}</div>`;
+  return `<div class="card"><h2>Forsikringsgennemgang ${st ? (st.isDue ? '<span class="badge acc stb">Tid til gennemgang – hvis I vil</span>' : stBadge(0, '', 'Næste ' + dkDate(st.due))) : ''}<span class="hint">hvert ${REVIEW_YEARS}. år efter skift · månedlig betaling hos forsikringsselskaber</span></h2>${mFold('insrev', 'Se gennemgangen', body + rv, st && st.isDue)}</div>`;
 }
 function setSwitchModal(){
   const r = S.insrev || {};
@@ -2822,16 +2833,16 @@ function chgCard(){
     <div class="legend" style="margin-top:6px"><span><i style="background:var(--s1)"></i>${esc(P.provider)}</span><span><i style="background:var(--s2)"></i>${esc(sm.altName)}</span></div>`;
   const miss = chgMissing(), trend = chgTrend(sm), src = (S.chg || {}).source;
   return `<div class="card"><h2 style="display:flex;gap:8px;align-items:center"><span style="flex:1">Ladeaftale-tjek ${chgMissing() ? `<span class="badge warn stb">⚠ ${esc(ymNice(chgMissing()))} mangler</span>` : stBadge(0, '', 'Opdateret')}<span class="hint">${esc(P.provider)} · ${fc ? 'helårsestimat' : 'seneste ' + sm.n + ' måneder'}</span></span><button class="btn small" data-act="chgAdd">+ Tilføj måned</button></h2>
-    ${src ? `<p class="muted" style="font-size:12.5px;margin:-4px 0 8px">🔄 ${esc(src)}</p>` : ''}
+    ${src ? `<p class="muted hide-m" style="font-size:12.5px;margin:-4px 0 8px">🔄 ${esc(src)}</p>` : ''}
     <div class="tiles t4">${tile(esc(P.provider), kr(D.clever), 'pr. år · ' + D.sub)}${tile('Bedste alternativ', kr(D.best), esc(D.bestName))}${tile(ok ? 'Status' : 'Kan spares', ok ? '<span class="st-good">✓ Fortsæt</span>' : `<span class="st-crit">${kr(D.diff)}</span>`, ok ? (D.diff > 0 ? `alternativ ${kr(D.diff)} billigere – under grænsen` : `${kr(-D.diff)} billigere end alternativ`) : 'pr. år – overvej at skifte')}${tile('Forbrug', fmt(D.kwh) + ' kWh', 'pr. år · ' + Math.round(D.pub / Math.max(1, D.kwh) * 100) + ' % ude')}</div>
-    ${fc ? fcNote(fc) : ''}
+    ${fc ? mFold('fcnote', 'Sådan er det regnet', fcNote(fc) + (src ? `<p class="muted only-m" style="font-size:12.5px;margin:6px 0 0">🔄 ${esc(src)}</p>` : '')) : ''}
     ${miss ? `<div class="banner warn">Mangler tal for ${ymNice(miss)}. <button class="btn small" data-act="chgAdd" data-k="${miss}">Tilføj</button></div>` : ''}
     ${trend ? `<div class="banner warn">⚠ De seneste ${trend.n} måneder har ${esc(trend.name)} været billigst – i snit ${kr(trend.perMd)}/md. ${fc ? (D.diff > 0 ? `Over et helt år er forskellen ca. <b>${kr(D.diff)}</b>, som er under jeres grænse på ${kr(P.threshold)}.` : `Over et helt år er ${esc(P.provider)} stadig billigst.`) : 'Over 12 måneder ser det stadig fint ud.'} Hold øje med det.</div>` : ''}
     ${!trend && sm.till3 > 250 ? `<div class="banner warn">Energitillægget er i snit ${kr(sm.till3)}/md de seneste 3 måneder. Holder det sig, så tjek igen om et par måneder.</div>` : ''}
     ${bars}
     <div style="margin:10px 0 0"><button class="btn small" data-act="simGo">🔀 Prøv et skift – se effekten</button></div>
     <p class="muted" style="font-size:13px;margin:8px 0 0">Forventet ${esc(P.provider)} næste år: ca. <b>${kr(fcMd)}/md</b> (abonnement + ${fc && fc.pf.M ? 'statistisk estimeret' : 'gns.'} energitillæg).${cl ? (knownChange(cl.l, +S.year + 1) ? ` Noteret i ↗ Priser ${+S.year + 1}: <b>${esc(knownLabel(cl.l.next).replace('Kendt ændring: ', ''))}</b>. <button class="btn small ghost" data-act="chgKnown" data-c="${cl.c.id}" data-l="${cl.l.id}" data-v="${Math.round(fcMd / 10) * 10}">Ret til ${fmt(Math.round(fcMd / 10) * 10)} kr</button>` : ` <button class="btn small" data-act="chgKnown" data-c="${cl.c.id}" data-l="${cl.l.id}" data-v="${Math.round(fcMd / 10) * 10}">Brug i ↗ Priser ${+S.year + 1}</button>`) : ''}</p>
-    ${elSection()}
+    ${mFold('elreg', 'Elregningen måned for måned', elSection())}
     <details class="fold" style="margin-top:8px"><summary>Måneder og forudsætninger</summary>
       <div class="tscroll" style="margin-top:6px"><table class="t" style="font-size:13px"><thead><tr><th>Måned</th><th>kWh i alt</th><th>Hjemme</th><th>Ude</th><th>Hjemme kr/kWh</th><th>Tillæg</th><th>${esc(P.provider)}</th><th>Bedste alternativ</th><th>Clever You</th><th></th></tr></thead><tbody>
       ${sm.rows.slice().reverse().map(r => `<tr><td>${ymNice(r.k)}</td><td class="num">${fmt(r.total)}${r.est ? '*' : ''}</td><td class="num">${fmt(r.home)}</td><td class="num">${fmt(r.pub)}</td><td class="num">${r.hp.toFixed(2).replace('.', ',')}${r.hpEst ? '†' : ''}</td><td class="num">${fmt(r.tillaeg)}</td><td class="num">${fmt(r.clever)}</td><td class="num">${fmt(r.alt)}</td><td class="num">${fmt(r.you)}</td><td><button class="btn ghost small" data-act="chgAdd" data-k="${r.k}">Ret</button></td></tr>`).join('')}</tbody></table></div>
@@ -3264,7 +3275,7 @@ function grBars(obj, total, col){
 function grLink(d){ const u = String((d && d.link) || ''); return /^https:\/\/[^\s"'<>]+$/.test(u) ? `<a class="btn small" href="${esc(u)}" target="_blank" rel="noopener noreferrer">Åbn Spisekammeret ↗</a>` : ''; }
 function vGroceries(){
   const g = grData();
-  const head = `<div class="inline" style="justify-content:space-between;align-items:flex-start;gap:10px"><div><h1>Dagligvarer</h1><p class="sub" style="margin-bottom:0">Forbrug fra Spisekammeret · <b>kun til orientering</b> – tallene indgår ikke i budget, årets resultat, afstemning eller huskeliste.</p></div>${grLink(S.pantry)}</div>`;
+  const head = `<div class="inline" style="justify-content:space-between;align-items:flex-start;gap:10px"><div><h1>Dagligvarer</h1><p class="sub keep" style="margin-bottom:0">Forbrug fra Spisekammeret · <b>kun til orientering</b> – tallene indgår ikke i budget, årets resultat, afstemning eller huskeliste.</p></div>${grLink(S.pantry)}</div>`;
   if (!g) return head + `<div class="card empty" style="margin-top:16px"><div class="big">🫙</div><p>Tallene kommer fra Spisekammeret, når der er scannet boner.</p><p class="muted" style="font-size:13px;margin:0">En planlagt opgave overfører forbruget hver uge.</p></div>`;
   const {d, ms} = g, W = grWindow(ms), M = k => ms[k] || null;
   const rows = W.map(k => { const x = M(k) || {}; const tot = grN(x.total), occ = Math.max(0, grN(x.occasions)), nor = x.normal != null ? Math.max(0, grN(x.normal)) : Math.max(0, tot - occ); return {k, x, has: !!M(k), tot, nor, occ}; });
@@ -4052,13 +4063,15 @@ function svText(t){
 }
 function svRow(it){
   const st = S.sv.items[it.id] || {status: 'ny', realized: 0};
+  const ctl = `<div class="ctl"><select data-svs="${esc(it.id)}" aria-label="Status">${STATUSES.map(([k, n]) => `<option value="${k}" ${st.status === k ? 'selected' : ''}>${n}</option>`).join('')}</select>
+      ${st.status === 'gennemfoert' ? `<label class="muted" style="font-size:13px">Sparet pr. år <input class="num" inputmode="decimal" data-svr="${esc(it.id)}" value="${kr0(st.realized)}" placeholder="0"></label>` : ''}
+      ${it.act ? `<a class="btn small" href="#${it.act === 'forsikringer' ? 'forsikringer/quoteCard' : it.act}">Indhent tilbud →</a>` : ''}${it.raise ? '<button class="btn small primary" data-act="applyRaise">Forhøj overførsel</button>' : ''}
+      ${it.manual ? `<button class="btn ghost small danger" data-act="delSv" data-id="${esc(it.id)}">Slet</button>` : ''}</div>`;
+  if (isMob()) return `<details class="svm ${st.status === 'gennemfoert' || st.status === 'droppet' ? 'done' : ''}"><summary><span class="ic" aria-hidden="true">${it.icon}</span><span class="st"><b>${esc(it.title)}</b>${it.pot || st.status !== 'ny' ? `<small>${[it.pot ? `${it.rise ? '+' : ''}${kr(it.pot)}/år${it.rise ? ' dyrere' : ''}` : '', st.status !== 'ny' ? (STATUSES.find(x => x[0] === st.status) || ['', ''])[1] : ''].filter(Boolean).join(' · ')}</small>` : ''}</span></summary><div class="svb"><div class="svfull">${it.text || ''}</div>${ctl}</div></details>`;
   return `<div class="sv ${st.status === 'gennemfoert' || st.status === 'droppet' ? 'done' : ''}"><div class="ic" aria-hidden="true">${it.icon}</div><div class="bd">
     <div class="tt"><b>${esc(it.title)}</b>${it.pot ? `<span class="badge${it.rise ? '' : ' acc'}">${it.rise ? '+' : ''}${kr(it.pot)}/år${it.rise ? ' dyrere' : ''}</span>` : ''}${st.status === 'gennemfoert' ? '<span class="badge good">✓ Gennemført</span>' : ''}</div>
     ${svText(it.text)}
-    <div class="ctl"><select data-svs="${esc(it.id)}" aria-label="Status">${STATUSES.map(([k, n]) => `<option value="${k}" ${st.status === k ? 'selected' : ''}>${n}</option>`).join('')}</select>
-      ${st.status === 'gennemfoert' ? `<label class="muted" style="font-size:13px">Sparet pr. år <input class="num" inputmode="decimal" data-svr="${esc(it.id)}" value="${kr0(st.realized)}" placeholder="0"></label>` : ''}
-      ${it.act ? `<a class="btn small" href="#${it.act === 'forsikringer' ? 'forsikringer/quoteCard' : it.act}">Indhent tilbud →</a>` : ''}${it.raise ? '<button class="btn small primary" data-act="applyRaise">Forhøj overførsel</button>' : ''}
-      ${it.manual ? `<button class="btn ghost small danger" data-act="delSv" data-id="${esc(it.id)}">Slet</button>` : ''}</div></div></div>`;
+    ${ctl}</div></div>`;
 }
 document.addEventListener('change', e => {
   const t = e.target;
@@ -4142,7 +4155,7 @@ function vInsurance(){
   </tbody></table></div>`;
   const rs = reviewState(), due = !!(rs && rs.isDue), bankL = L.filter(({l}) => viaOf(l) === 'bank'), ownL = L.filter(({l}) => viaOf(l) !== 'bank');
   let h = (due ? reviewCard() : '') + `
-  <div class="tiles t3">
+  <div class="tiles t3 mini">
     ${tile('Forsikringer i ' + esc(S.year), kr(tot), L.length + ' policer')}
     ${tile(L.some(x => insPrice(x.l).next) ? 'Ny årspris' + (L.map(x => insPrice(x.l).next).find(Boolean)?.year ? ' ' + L.map(x => insPrice(x.l).next).find(Boolean).year : '') : 'Årspris efter seneste stigning', kr(totNow), (totNow - tot >= 0 ? '+' : '') + kr(totNow - tot) + ' vs. budget')}
     ${tile('Mulig besparelse fra tilbud', kr(potential), quotes.length + ' tilbud registreret')}
@@ -4433,11 +4446,11 @@ function taxCard(Y){
   const others = t.ty.other || [];
   return `<div class="card" id="taxCard"><h2 style="display:flex;gap:8px;align-items:center"><span style="flex:1">Forskudsopgørelse ${Y} ${stBadge(items.length - done, 'mangler', 'Alt tjekket')}</span><a class="btn small" href="https://skat.dk" target="_blank" rel="noopener">skat.dk ↗</a></h2>
     ${renteBox(t)}
-    <div class="tiles t3">${tile('Rentefradrag', kr(Math.round(tot('rente'))), 'værdi ca. ' + Math.round(sum(t.ps.map(p => renteVal(t.per[p].rente, P.rentVal))) / (tot('rente') || 1) * 100) + ' %')}${tile('Andre fradrag', kr(Math.round(tot('lig'))), 'a-kasse, kontingent, kørsel m.m.')}${tile('Skatteværdi i alt', kr(tot('save')), 'ca. pr. år for jer begge')}</div>
+    <div class="tiles t3 mini">${tile('Rentefradrag', kr(Math.round(tot('rente'))), 'værdi ca. ' + Math.round(sum(t.ps.map(p => renteVal(t.per[p].rente, P.rentVal))) / (tot('rente') || 1) * 100) + ' %')}${tile('Andre fradrag', kr(Math.round(tot('lig'))), 'a-kasse, kontingent, kørsel m.m.')}${tile('Skatteværdi i alt', kr(tot('save')), 'ca. pr. år for jer begge')}</div>
     ${t.rest ? (done === items.length ? `<p class="muted" style="font-size:12.5px;margin:10px 0 0">Restskat på ${kr(t.rest)} for ${t.restY} i budgettet – tjeklisten herunder er gennemgået ✓</p>` : `<div class="banner warn">Budgettet har en post med <b>restskat på ${kr(t.rest)}</b> for ${t.restY}. Det tyder på, at forskuddet var for lavt – gennemgå punkterne herunder, især løn og renter.</div>`) : ''}
-    <h4 style="margin:12px 0 2px">Tal til skat.dk</h4><div class="muted" style="font-size:12.5px">Beløb pr. person med Skats betegnelser. Fælles lån er delt ligeligt – ret fordelingen under lånet.</div>
-    ${t.ps.map(personTable).join('')}
-    <h4 style="margin:12px 0 2px">Lån og renter</h4><div class="muted" style="font-size:12.5px">Renten står i lånets årsoversigt eller i netbanken – kun renten (og bidrag på realkredit) giver fradrag, ikke afdrag.</div>
+    <h4 class="hide-m" style="margin:12px 0 2px">Tal til skat.dk</h4>${mFold('taxnum', 'Tal til skat.dk', `<div class="muted" style="font-size:12.5px">Beløb pr. person med Skats betegnelser. Fælles lån er delt ligeligt – ret fordelingen under lånet.</div>
+    ${t.ps.map(personTable).join('')}`, done < items.length)}
+    ${mFold('taxin', 'Lån, kørsel og andre fradrag', `<h4 style="margin:12px 0 2px">Lån og renter</h4><div class="muted" style="font-size:12.5px">Renten står i lånets årsoversigt eller i netbanken – kun renten (og bidrag på realkredit) giver fradrag, ikke afdrag.</div>
     ${t.loans.map(loanRow).join('') || '<p class="muted">Ingen lån med renter i budgettet.</p>'}
     ${(fr => fr.length ? `<div class="muted" style="font-size:12.5px;margin-top:4px">Rentefri – tæller ikke med: ${fr.map(({l}) => `${esc(l.name)} <button class="btn small ghost" data-act="taxFree" data-l="${l.id}" data-v="0">Fortryd</button>`).join(', ')}</div>` : '')(taxLoansAll(t.b).filter(({l}) => (t.td.noInterest || {})[l.id]))}
     <h4 style="margin:12px 0 2px">Kørsel til arbejde</h4>
@@ -4445,12 +4458,12 @@ function taxCard(Y){
     <h4 style="margin:12px 0 2px">Andre fradrag</h4>
     ${t.ty.otherLater ? `<div class="muted" style="font-size:12.5px">Håndværker- og servicefradrag m.m. venter til årsopgørelsen for ${Y} – appen minder jer om det i marts ${Y + 1}. <button class="btn small ghost" data-act="taxLater" data-k="otherLater" data-v="0" data-y="${Y}">Skriv ind nu i stedet</button></div>` : `<button class="btn small ghost" data-act="taxLater" data-k="otherLater" data-v="1" data-y="${Y}" style="margin-bottom:4px">Venter til årsopgørelsen</button>`}
     ${others.map((o, i) => `<div class="idea" style="padding:7px 0;display:flex;gap:10px;align-items:center"><span style="flex:1">${esc(o.name)} <span class="muted" style="font-size:12px">· ${esc(o.person === 'begge' ? 'begge' : o.person)}</span></span><span class="num">${kr(+o.amount || 0)}</span><button class="btn small ghost danger" data-act="taxOtherDel" data-i="${i}" data-y="${Y}">Fjern</button></div>`).join('')}
-    <button class="btn small" data-act="taxOther" data-y="${Y}" style="margin-top:4px">+ Tilføj fradrag</button>
+    <button class="btn small" data-act="taxOther" data-y="${Y}" style="margin-top:4px">+ Tilføj fradrag</button>`, fix || t.loans.some(x => x.rente == null))}
     ${done === items.length ? `<details class="fold" style="margin-top:14px"><summary>Tjekliste – alle ${items.length} punkter klaret ✓</summary>` : '<h4 style="margin:14px 0 2px">Tjekliste</h4>'}
     ${items.map(i => `<div class="idea" style="padding:6px 0;display:flex;gap:10px;align-items:center">${i.auto === false ? '<span style="width:18px;text-align:center" title="Krydses af automatisk">⚠</span>' : i.auto === true ? '<span style="width:18px;text-align:center">✅</span>' : `<input type="checkbox" data-act="${i.act || 'taxCheck'}" data-k="${i.k}" data-y="${Y}" ${i.done ? 'checked' : ''} style="width:18px;height:18px" aria-label="${esc(i.t)}">`}<span style="flex:1;${i.done ? 'color:var(--ink-3);text-decoration:line-through' : ''}">${esc(i.t)}</span></div>`).join('')}${done === items.length ? '</details>' : ''}
     <div class="muted" style="font-size:12.5px;margin:14px 0 4px">Upload forskudsopgørelsen for <b>jer begge</b> (I har hver jeres), lønsedler med ny løn eller lånenes renteoversigter. Claude læser dem samme aften kl. 19.33 og udfylder renterne.</div>
     ${docsHtml('skat-' + Y)}
-    <p class="muted" style="font-size:12.5px;margin:8px 0 0">Skatteværdien er et skøn (renter ca. ${Math.round(P.rentVal * 100)} % op til 50.000 kr pr. person og ca. ${Math.round((P.rentVal - .08) * 100)} % derover, øvrige fradrag ca. ${(P.ligVal * 100).toFixed(1).replace('.', ',')} %). Satser og lofter ændres hvert år – <button class="btn small ghost" data-act="taxParams">Ret satser</button></p></div>`;
+    ${mFold('taxnote', 'Om beregningen', `<p class="muted" style="font-size:12.5px;margin:8px 0 0">Skatteværdien er et skøn (renter ca. ${Math.round(P.rentVal * 100)} % op til 50.000 kr pr. person og ca. ${Math.round((P.rentVal - .08) * 100)} % derover, øvrige fradrag ca. ${(P.ligVal * 100).toFixed(1).replace('.', ',')} %). Satser og lofter ændres hvert år – <button class="btn small ghost" data-act="taxParams">Ret satser</button></p>`)}</div>`;
 }
 function aarsTodo(Y){ const ty = (taxData().years || {})[Y] || {}; return [!(ty.result || {}).kind, ty.commuteLater && !Object.values(ty.commute || {}).some(c => +c.km), ty.otherLater && !(ty.other || []).length].filter(Boolean).length; }
 function aarsBadge(Y){ const n = new Date(); return n.getFullYear() > Y + 1 || (n.getFullYear() === Y + 1 && n.getMonth() >= 2) ? stBadge(aarsTodo(Y), 'mangler', 'Klaret') : '<span class="badge stb">Kommer i marts ' + (Y + 1) + '</span>'; }
@@ -4908,7 +4921,9 @@ const ACTS = {
     });
   },
   clearFlt(){ S.f = {q: '', cat: '', kind: '', m: S.f.m}; render(); },
+  fltTog(t){ const f = t.closest('.fbar'), on = !f.classList.contains('open'); f.classList.toggle('open', on); t.setAttribute('aria-expanded', String(on)); store.set('flt.open', on ? '1' : '0'); },
   recDev(){ S.f = {q: '', cat: '', kind: S.f.kind === 'dev' ? '' : 'dev', m: S.f.m}; render(); },
+  recShut(t){ const k = t.dataset.m + ':' + t.dataset.c, el = t.closest('.rcat'); recShut.has(k) ? recShut.delete(k) : recShut.add(k); el.classList.toggle('shut', recShut.has(k)); },
   recEnd(){ jumpTo('recSum'); },
   recMonth(t){ S.recMonth = +t.dataset.m; render(); },
   toggleZero(t){ const k = t.dataset.k; hideZero[k] = !hideZero[k]; store.set('budget.hideZero.v2', JSON.stringify(hideZero)); render(); },
@@ -4924,7 +4939,7 @@ const ACTS = {
     for (let k = m + 1; k < 12; k++) if (!isRec(b, k) && (+l.amounts[k] || 0) !== 0 && l.amounts[k] !== v){ l.amounts[k] = v; n++; }
     saveYear(); render(); toast(n ? `${fmt(v)} kr brugt i ${n} senere måned${n > 1 ? 'er' : ''}` : 'Ingen senere betalinger at ændre'); },
   recGo(t){ closeModal(); S.tab = 'afstem'; S.recMonth = +t.dataset.m; S.f = Object.assign({}, S.f, {q: '', cat: '', kind: ''}); history.replaceState(null, '', '#afstem'); render(); setTimeout(() => ACTS.recJump(t), 60); },
-  recJump(t){ const el = document.querySelector(`[data-rcl="${CSS.escape(t.dataset.l)}"]`); if (!el){ if (t.again) return toast('Posten findes ikke længere i budgettet'); S.f = Object.assign({}, S.f, {q: '', cat: '', kind: ''}); hideZero.afstem = false; render(); setTimeout(() => ACTS.recJump({dataset: {l: t.dataset.l}, again: 1}), 60); return; } el.scrollIntoView({behavior: 'smooth', block: 'center'}); setTimeout(() => { el.focus(); el.select && el.select(); }, 350); },
+  recJump(t){ const el = document.querySelector(`[data-rcl="${CSS.escape(t.dataset.l)}"]`); if (!el){ if (t.again) return toast('Posten findes ikke længere i budgettet'); S.f = Object.assign({}, S.f, {q: '', cat: '', kind: ''}); hideZero.afstem = false; render(); setTimeout(() => ACTS.recJump({dataset: {l: t.dataset.l}, again: 1}), 60); return; } { const rc = el.closest('.rcat.shut'); if (rc){ rc.classList.remove('shut'); const h = rc.querySelector('.cathead'); recShut.delete(h.dataset.m + ':' + h.dataset.c); } } el.scrollIntoView({behavior: 'smooth', block: 'center'}); setTimeout(() => { el.focus(); el.select && el.select(); }, 350); },
   recRente(t){ const b = B(), m = curRecMonth(b), rl = renterLine(b); if (!rl) return; keepPlan(rl, m); rl.amounts[m] = whole(+t.dataset.v); saveYear(); render(); toast(`Renter i ${MONL[m]} er rettet til ${kr(rl.amounts[m])}`); },
   recReg(){ const b = B(), m = curRecMonth(b), c = calc(b), bank = b.bank && b.bank[m]; if (bank == null) return; const diff = whole(bank - c.end[m]); if (!diff) return;
     bookReg(b, m, diff); saveYear(); render(); toast('Differencen er bogført som regulering'); }

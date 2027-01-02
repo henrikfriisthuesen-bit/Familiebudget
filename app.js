@@ -351,7 +351,7 @@ window.addEventListener('resize', () => { clearTimeout(window.__rz); window.__rz
 /* ---------- OVERVIEW ---------- */
 function vOverview(){
   const b = B(), c = calc(b);
-  let h = `<div class="ovhead"><h1>Oversigt ${esc(S.year)}</h1><details class="menu"><summary aria-label="Flere handlinger">⋯</summary><div class="menu-b"><button class="btn small" data-act="yearReport" data-y="${esc(S.year)}">📋 Årsopgørelse</button>${S.dl ? '<button class="btn small" data-act="export">⬇ Download Excel</button>' : ''}</div></details></div><p class="sub">${esc(b.title || '')}${recLabel(b) ? ' · afstemt ' + esc(recLabel(b)) : ' · ikke afstemt endnu'}</p>`;
+  let h = `<div class="ovhead"><h1>Oversigt ${esc(S.year)}</h1><details class="menu"><summary aria-label="Flere handlinger">⋯</summary><div class="menu-b"><button class="btn small" data-act="yearReport" data-y="${esc(S.year)}">📋 Årsopgørelse</button><button class="btn small" data-act="goPapers">📎 Upload dokument</button>${S.dl ? '<button class="btn small" data-act="export">⬇ Download Excel</button>' : ''}</div></details></div><p class="sub">${esc(b.title || '')}${recLabel(b) ? ' · afstemt ' + esc(recLabel(b)) : ' · ikke afstemt endnu'}</p>`;
   h += draftBanner(b) + adviceHtml(b) + statusCard(b, c);
   const todo = todoCard(), soon = soonCard();
   h += todo && soon ? `<div class="grid2 ovtop">${todo}${soon}</div>` : todo + soon;
@@ -2081,7 +2081,7 @@ function insDocBox(lid){
 }
 function docsHtml(lid){
   const list = (S.docs.lines || {})[lid] || [], both = BOTH_RE.test(String(lid)), miss = both ? whoMissing(list) : [];
-  return `<div class="box" id="docbox-${lid}"><h4>Dokumenter</h4>${insDocBox(lid)}${list.map((d, i) => `<div class="docrow"><span aria-hidden="true">${/pdf/.test(d.type) ? '📄' : /image/.test(d.type) ? '🖼' : '📎'}</span>${S.assets && S.assets.resolve ? `<a href="#" data-act="openDoc" data-l="${lid}" data-i="${i}">${esc(d.name)}</a>` : `<a href="/_blob/${esc(d.id)}" target="_blank" rel="noopener">${esc(d.name)}</a>`}<span class="muted" style="font-size:12px;flex:1">${d.who ? esc(d.who) + ' · ' : ''}${d.size ? Math.max(1, Math.round(d.size / 1024)) + ' KB · ' : ''}${esc(d.date || '')}${docReadTag(lid, d)}</span>${S.assets ? `<button class="btn ghost small danger" data-act="delDoc" data-l="${lid}" data-i="${i}">Slet</button>` : ''}</div>`).join('') || '<p class="muted" style="margin:0 0 6px;font-size:13px">Ingen dokumenter endnu – fx police, kontrakt eller kvittering.</p>'}
+  return `<div class="box" id="docbox-${lid}"><h4>${lid === 'andet' ? 'Upload et andet dokument' : 'Dokumenter'}</h4>${lid === 'andet' ? '<p class="muted" style="margin:0 0 6px;font-size:13px">Står dokumentet ikke på listen, så læg det her. Claude læser det og finder ud af, hvor tallene hører til.</p>' : ''}${insDocBox(lid)}${list.map((d, i) => `<div class="docrow"><span aria-hidden="true">${/pdf/.test(d.type) ? '📄' : /image/.test(d.type) ? '🖼' : '📎'}</span>${S.assets && S.assets.resolve ? `<a href="#" data-act="openDoc" data-l="${lid}" data-i="${i}">${esc(d.name)}</a>` : `<a href="/_blob/${esc(d.id)}" target="_blank" rel="noopener">${esc(d.name)}</a>`}<span class="muted" style="font-size:12px;flex:1">${d.who ? esc(d.who) + ' · ' : ''}${d.size ? Math.max(1, Math.round(d.size / 1024)) + ' KB · ' : ''}${esc(d.date || '')}${docReadTag(lid, d)}</span>${S.assets ? `<button class="btn ghost small danger" data-act="delDoc" data-l="${lid}" data-i="${i}">Slet</button>` : ''}</div>`).join('') || (lid === 'andet' ? '' : '<p class="muted" style="margin:0 0 6px;font-size:13px">Ingen dokumenter endnu – fx police, kontrakt eller kvittering.</p>')}
     ${both ? `<p style="font-size:12.5px;margin:4px 0 2px">👥 <b>Skal uploades for jer begge</b> – I har hver jeres${!list.length ? ' – én fil for hver' : miss.length ? ` · <span class="badge warn">mangler ${esc(miss.join(' og '))}</span>` : ' · <span class="st-good">✓ begge er uploadet</span>'}</p>` : ''}
     ${S.assets ? (both ? `<span style="display:flex;gap:6px;flex-wrap:wrap">${adults().map(p => upBtn(lid, p, miss.includes(p))).join('')}</span>` : upBtn(lid)) : '<p class="muted" style="font-size:12.5px;margin:0">Dokumenter kan kun vedhæftes af ejeren af appen.</p>'}</div>`;
 }
@@ -2094,7 +2094,7 @@ function docRead(lid, d){ const id = d && d.id; if (!id) return null;
   if (/^mobiltilbud-/.test(String(lid))){ const tm = ((((S.tel || {}).providers || {})[String(lid).slice(12)]) || {}).docRead; if (tm && tm[id]) return tm[id]; }
   if (/^(lade|el)tilbud-/.test(String(lid))){ const cm = ((((S.chg || {}).providers || {})[String(lid).replace(/^(lade|el)tilbud-/, '')]) || {}).docRead; if (cm && cm[id]) return cm[id]; }
   return null; }
-function paperTarget(lid){ lid = String(lid); return /^(skat|pension|ejendomsskat)-\d{4}$/.test(lid) || /^(lade|el|mobil)tilbud-/.test(lid) || !!(S.ins.lines || {})[lid] || insLines(B()).some(x => x.l.id === lid) || Object.values((S.papers || {}).wish || {}).some(w => w && w.lid === lid) || allLines(remBudget(), l => /^(fjern)?varme\b|^vand\b/i.test(l.name.trim())).some(x => x.l.id === lid) || (carLoanLine(remBudget()) || {}).id === lid || mortgageLines(remBudget()).some(x => x.l.id === lid); }
+function paperTarget(lid){ lid = String(lid); return lid === 'andet' || /^(skat|pension|ejendomsskat)-\d{4}$/.test(lid) || /^(lade|el|mobil)tilbud-/.test(lid) || !!(S.ins.lines || {})[lid] || insLines(B()).some(x => x.l.id === lid) || Object.values((S.papers || {}).wish || {}).some(w => w && w.lid === lid) || allLines(remBudget(), l => /^(fjern)?varme\b|^vand\b/i.test(l.name.trim())).some(x => x.l.id === lid) || (carLoanLine(remBudget()) || {}).id === lid || mortgageLines(remBudget()).some(x => x.l.id === lid); }
 function docReadTag(lid, d){
   if (!paperTarget(lid)) return '';
   const rd = docRead(lid, d); if (rd) return ` · <span class="st-good">✓ læst af Claude${/^\d{4}-\d{2}-\d{2}$/.test(rd) ? ' ' + esc(dkDate(rd)) : ''}</span>`;
@@ -2158,7 +2158,7 @@ function coverCard(b){
     ${dbl ? `<button class="btn small ghost" data-act="coverOk" data-k="${r.k}" style="margin-top:4px">Afklaret – ikke dobbelt</button>` : ''}
     ${okd ? `<div class="st-good" style="font-size:12.5px;margin-top:4px">✓ Afklaret${okd.note ? ': ' + esc(okd.note) : ''} <button class="btn small ghost" data-act="coverOk" data-k="${r.k}" data-v="0">Fortryd</button></div>` : ''}</div></div>`;
   return `<div class="card" id="coverCard"><h2 style="display:flex;gap:8px;align-items:center"><span style="flex:1">Dækningsoverblik ${stBadge(nD, 'mulig dobbeltdækning', 'Ingen dobbeltdækning')}</span><button class="btn small" data-act="coverEdit">Ret dækninger</button></h2>
-    ${nD ? `<div class="banner warn"><b>${nD} ${nD > 1 ? 'risici' : 'risiko'} er dækket flere steder</b> – tjek om I betaler dobbelt. Bankforsikringer er ikke med.</div>` : '<p class="muted" style="margin:0 0 6px">Ingen tegn på dobbeltdækning ud fra det, appen kender. Bankforsikringer er ikke med.</p>'}
+    ${nD ? `<div class="banner warn"><b>${nD} ${nD > 1 ? 'risici' : 'risiko'} er dækket flere steder</b> – tjek om I betaler dobbelt. Bankforsikringer er ikke med.</div>` : '<p class="muted" style="margin:0 0 6px">Ingen tegn på dobbeltdækning ud fra det, appen kender. Bankforsikringer er ikke med, da de er obligatoriske i forhold til lån.</p>'}
     ${rows.filter(x => x.dbl).map(row).join('')}
     <details class="fold"><summary>Alle risici (${rows.length})</summary>${rows.filter(x => !x.dbl).map(row).join('')}</details>
     <details class="fold"><summary>Sådan undersøger I det</summary><ul style="margin:6px 0 0;padding-left:20px;font-size:13.5px;color:var(--ink-2)">
@@ -2227,7 +2227,7 @@ function snoozeModal(){
   });
 }
 function reviewPackage(){
-  const b = B(), L = insLines(b).filter(({l}) => sum(l.amounts) || ((S.ins.lines || {})[l.id] || {}).provider);
+  const b = B(), L = insLines(b).filter(({l}) => viaOf(l) !== 'bank' && (sum(l.amounts) || ((S.ins.lines || {})[l.id] || {}).provider));
   let t = `Forsikringsgennemgang for familien (${dkDate(todayStr())}). Krav: forsikringer i forsikringsselskaber skal kunne betales månedligt. Forsikringer gennem bank og pension beholdes som de er (fx årlig betaling).\n\n`;
   L.forEach(({l}) => { const m = (S.ins.lines || {})[l.id] || {}, p = insPrice(l), rd = nextRenewal(m);
     t += `• ${l.name}: ${m.provider || 'selskab ukendt'}, ${fmt(Math.round(p.now / 12))} kr/md (${fmt(p.now)} kr/år)${m.deductible ? ', selvrisiko ' + m.deductible : ''}${rd ? ', hovedforfald ' + rd.getDate() + '. ' + MONL[rd.getMonth()] + ' ' + rd.getFullYear() : ''}, betaling: ${payTerms(l).t || 'ukendt'}${needsMonthly(l) ? '' : ' (via ' + VIA[viaOf(l)].toLowerCase() + ' – beholdes, undtaget kravet om månedlig betaling)'}.\n  Dækning: ${m.coverage || '–'}\n`; });
@@ -2235,7 +2235,7 @@ function reviewPackage(){
   return t;
 }
 function reviewModal(){
-  const b = B(), L = insLines(b).filter(({l}) => sum(l.amounts) || ((S.ins.lines || {})[l.id] || {}).provider), st = reviewState(), now = new Date();
+  const b = B(), L = insLines(b).filter(({l}) => viaOf(l) !== 'bank' && (sum(l.amounts) || ((S.ins.lines || {})[l.id] || {}).provider)), st = reviewState(), now = new Date();
   const notMon = L.filter(({l}) => monthlyIssue(l));
   const rows = L.map(({l}) => { const m = (S.ins.lines || {})[l.id] || {}, p = insPrice(l), rd = nextRenewal(m), dl = rd ? new Date(rd.getTime() - 30 * 864e5) : null, docs = ((S.docs.lines || {})[l.id] || []).length;
     return `<tr><td><b>${esc(l.name)}</b><div class="muted" style="font-size:12px;white-space:normal;max-width:360px">${esc(m.coverage || 'Dækning ikke angivet')}</div></td><td>${esc(m.provider || '–')}</td><td class="num">${fmt(Math.round(p.now / 12))}/md<div class="muted" style="font-size:12px">${fmt(p.now)}/år</div></td><td>${esc(m.deductible || '–')}</td>
@@ -3266,17 +3266,19 @@ function paperStatus(r){
 function paperRow(r){
   const pt = r.k === 'prop' ? ((S.papers || {}).propTax || {})[r.lid.slice(-4)] : null;
   const det = pt && (pt.note || pt.total) ? `<div style="font-size:12.5px;margin-top:2px">${pt.total ? '<b>' + kr(+pt.total) + '/år</b> ' : ''}${esc(pt.note || '')}</div>` : r.k === 'pens' && r.read && (S.papers || {}).pension ? '<div style="font-size:12.5px;margin-top:2px">Se Forsikringer → Pension og dækninger</div>' : r.k === 'vurd' && vurdInfo() ? vurdDet(vurdInfo()) : '';
-  const up = S.assets && r.need ? (r.due && r.need.length ? `<span style="display:flex;gap:6px;flex-wrap:wrap">${r.need.map(k => upBtn(r.lid, '', true, 'Upload ' + insDocName(k), k)).join('')}</span>` : '') : S.assets && r.k === 'vurd' ? upBtn(r.lid, '', false, 'Upload') : S.assets && !r.present && (r.due || /loan|prop|pens|carl|util/.test(r.k) || r.both && r.docs.length) ? (r.both ? `<span style="display:flex;gap:6px;flex-wrap:wrap">${r.miss.map(p => upBtn(r.lid, p, r.due, 'Upload ' + p)).join('')}</span>` : upBtn(r.lid, '', r.due, 'Upload')) : '';
+  // Knappen vises altid, når noget mangler – også før dokumentet er 'på tid' (datoen styrer kun påmindelsen)
+  const up = S.assets && r.need ? (r.need.length ? `<span style="display:flex;gap:6px;flex-wrap:wrap">${r.need.map(k => upBtn(r.lid, '', !!r.due, 'Upload ' + insDocName(k), k)).join('')}</span>` : '') : S.assets && r.k === 'vurd' ? upBtn(r.lid, '', false, 'Upload') : S.assets && !r.present ? (r.both ? `<span style="display:flex;gap:6px;flex-wrap:wrap">${r.miss.map(p => upBtn(r.lid, p, r.due, 'Upload ' + p)).join('')}</span>` : upBtn(r.lid, '', r.due, 'Upload')) : '';
   return `<div class="paprow" id="pap-${esc(r.wid ? 'w-' + r.wid : r.lid)}"><span aria-hidden="true">${r.ic}</span><span class="pn"><b>${esc(r.name)}</b>${r.both ? ' <span class="badge" title="I har hver jeres – upload én for hver">👥 for jer begge</span>' : ''}<span class="muted" style="font-size:12.5px"> · ${esc(r.why)}${r.docs.length ? ' · ' + r.docs.length + ' fil' + (r.docs.length > 1 ? 'er' : '') : ''}</span>${det}</span><span class="ps">${paperStatus(r)}</span>${up}</div>`;
 }
 function papersCard(){
   const Y = new Date().getFullYear(), rows = papersFor(Y), main = rows.filter(r => r.k !== 'pol'), pol = rows.filter(r => r.k === 'pol');
-  const due = papersDue(), unread = rows.filter(r => r.unread).length, polDue = pol.filter(r => r.due).length;
+  const due = papersDue(), unread = rows.filter(r => r.unread).length + ((S.docs.lines || {}).andet || []).filter(d => String(d.id).startsWith('gh:') && !docRead('andet', d)).length, polDue = pol.filter(r => r.due).length;
   return `<div class="card" id="paperCard" ${!due.length && !unread && !readReq() ? 'data-done="1"' : ''}><h2>Dokumenter ${Y} ${unread && !due.length ? `<span class="badge stb">⏳ ${unread} venter på Claude</span>` : stBadge(due.length, 'skal uploades', 'Alt på plads')}</h2>
     <p class="muted" style="margin:0 0 6px;font-size:13px">Papirer, der kommer hvert år, og dokumenter, Claude mangler lige nu. I får besked på huskelisten, når det er tid. Upload dem her, så læser Claude dem og lægger tallene de rigtige steder (skat, realkredit, forsikringer) – I godkender ændringer i budgettet.</p>
     ${main.map(paperRow).join('')}
     ${pol.length ? `<details class="fold" ${polDue ? 'open' : ''} style="margin-top:6px"><summary>Forsikringer ved fornyelse (${pol.length})${polDue ? ` <span class="badge warn">${polDue} skal uploades</span>` : ''}</summary>${pol.map(paperRow).join('')}</details>` : ''}
     ${!S.assets ? '<p class="muted" style="font-size:12.5px;margin:8px 0 0">Slå GitHub-synk til for at uploade, så Claude kan læse dokumenterne.</p>' : ''}
+    <div style="margin-top:10px">${docsHtml('andet')}</div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px">${readReq() ? `<span class="badge">⏳ Bestilt – Claude læser ${readWhen()}</span>` : `<button class="btn small${unread ? ' primary' : ''}" data-act="readNow">📖 Læs mine dokumenter</button><span class="muted" style="font-size:12.5px">${unread ? 'Nye dokumenter læses ' + readWhen() + ' – også uden tryk.' : 'Claude tjekker hver aften kl. 19.33 for nye dokumenter.'}</span>`}${(S.papers || {}).lastRun ? `<span class="muted" style="font-size:12px;flex-basis:100%">Sidst læst ${esc(dkDate(String(S.papers.lastRun).slice(0, 10)))}</span>` : ''}</div></div>`;
 }
 
@@ -4067,7 +4069,7 @@ function vInsurance(){
   h += `<div class="card"><h2>Indhent tilbud</h2>
     <p class="muted" style="margin:0 0 10px">Vælg forsikringer, udfyld oplysninger én gang (gemmes), og kopiér den færdige forespørgsel til selskabernes tilbudsformular eller mail.</p>
     <details class="fold" ${store.get('ins.open') === '1' ? 'open' : ''} id="genFold"><summary>1 · Vælg forsikringer</summary><div style="padding:8px 0 4px;display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:2px 14px">
-      ${L.map(({l}) => `<label class="chk"><input type="checkbox" data-qsel="${l.id}" ${isSel(l) ? 'checked' : ''}><span>${esc(l.name)} <span class="muted">${fmt(insPrice(l).now)} kr</span></span></label>`).join('')}
+      ${L.filter(({l}) => viaOf(l) !== 'bank').map(({l}) => `<label class="chk"><input type="checkbox" data-qsel="${l.id}" ${isSel(l) ? 'checked' : ''}><span>${esc(l.name)} <span class="muted">${fmt(insPrice(l).now)} kr</span></span></label>`).join('')}
     </div></details>
     <details class="fold" style="margin-top:10px"><summary>2 · Jeres oplysninger</summary><div style="padding:10px 0">
       <div class="row2">${hhField('names', 'Navne', 'Fx Anna og Peter …')}${hhField('phone', 'Telefon', '')}</div>
@@ -4124,7 +4126,8 @@ function vInsurance(){
 }
 function refreshGen(){ const g = $('#genText'); if (!g) return; const t = quoteText(); g.value = t; const ml = $('#mailLink'); if (ml) ml.href = 'mailto:?subject=' + encodeURIComponent('Anmodning om tilbud på forsikringer') + '&body=' + encodeURIComponent(t); }
 const defSel = l => needsMonthly(l) && !/bank|livsforsikring|gebyr|sundhed|danica/i.test(l.name);
-const isSel = l => S.qsel ? S.qsel.has(l.id) : defSel(l);
+// Bankforsikringer er obligatoriske i forhold til lån: de er ikke med i tilbud, gennemgang eller overlap
+const isSel = l => viaOf(l) === 'bank' ? false : S.qsel ? S.qsel.has(l.id) : defSel(l);
 function hhField(k, label, ph){ const f = (S.ins.facts || {})[k];
   if (f) return `<label class="field">${label} <span class="muted" style="font-size:11px">· fra policen</span><input class="inp" value="${esc(f)}" disabled title="Opdateres automatisk, når Claude læser nye policer"></label>`;
   return `<label class="field">${label}<input class="inp" data-hh="${k}" value="${esc(S.hh[k] || '')}" placeholder="${esc(ph)}"></label>`; }
@@ -4171,7 +4174,7 @@ function insEditModal(lid){
 function quoteModal(id, co){
   const b = B(), L = insLines(b), q = id ? clone(S.quotes[id]) : {id: 'q' + Date.now().toString(36) + uid().slice(0, 3), date: new Date().toISOString().slice(0, 10), status: 'modtaget', company: co || ''};
   openModal(`<h2>${id ? 'Ret tilbud' : 'Registrér tilbud'}</h2>
-    <label class="field" style="margin-top:12px">Forsikring<select class="inp" id="qmLine">${L.map(({l}) => `<option value="${l.id}" ${q.lineId === l.id ? 'selected' : ''}>${esc(l.name)} (nu ${fmt(insPrice(l).now)} kr/år)</option>`).join('')}</select></label>
+    <label class="field" style="margin-top:12px">Forsikring<select class="inp" id="qmLine">${L.filter(({l}) => viaOf(l) !== 'bank' || q.lineId === l.id).map(({l}) => `<option value="${l.id}" ${q.lineId === l.id ? 'selected' : ''}>${esc(l.name)} (nu ${fmt(insPrice(l).now)} kr/år)</option>`).join('')}</select></label>
     <div class="row2" style="margin-top:10px"><label class="field">Selskab<input class="inp" id="qmCo" value="${esc(q.company || '')}" list="insList2"></label>
     <label class="field">Pris pr. år (kr)<input class="inp num" id="qmYear" inputmode="decimal" value="${kr0(q.yearly)}"></label></div>
     <div class="row2" style="margin-top:10px"><label class="field">Kan betales månedligt? (krav)<select class="inp" id="qmMon"><option value="">Ved ikke endnu</option><option value="ja" ${q.monthly === 'ja' ? 'selected' : ''}>Ja</option><option value="nej" ${q.monthly === 'nej' ? 'selected' : ''}>Nej</option></select></label>

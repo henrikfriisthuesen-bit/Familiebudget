@@ -289,6 +289,7 @@ function jumpTo(id, tries){
     revealEl(el);
     el.scrollIntoView({block: 'start'}); el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 2200); }, tries ? 150 : 60);
 }
+window.addEventListener('fbkey', () => { const y = scrollY; render(); scrollTo(0, y); });
 window.addEventListener('hashchange', () => { const a = routeFromHash(); render(); jumpTo(a); });
 
 function render(){
@@ -355,7 +356,7 @@ function vOverview(){
   h += draftBanner(b) + adviceHtml(b) + statusCard(b, c);
   const todo = todoCard(), soon = soonCard();
   h += todo && soon ? `<div class="grid2 ovtop">${todo}${soon}</div>` : todo + soon;
-  h += `<div class="olist">${mfmCard(b, c)}${bufferCard(b, c)}${transfersCard(b)}${chartsCard(b, c)}${compareCard(b)}${endingCard(b)}${papersCard()}${wheelCard()}</div>`;
+  h += `<div class="olist">${mfmCard(b, c)}${bufferCard(b, c)}${transfersCard(b)}${chartsCard(b, c)}${compareCard(b)}${outCard()}${endingCard(b)}${papersCard()}${wheelCard()}</div>`;
   return h;
 }
 /* status: årets resultat, saldo måned for måned og de vigtigste nøgletal */
@@ -449,6 +450,70 @@ function compareCard(b){
   return `<div class="card" id="cmpCard"><h2>Største poster <span class="hint">pr. år</span></h2><div class="tscroll"><table class="t"><tbody>
     ${top.map(x => `<tr><td>${esc(x.n)} <span class="muted" style="font-size:11.5px">· ${esc(x.cat)}</span></td><td class="num">${kr(x.v)}</td><td class="num muted">${kr(x.v / 12)}/md</td></tr>`).join('')}</tbody></table></div></div>`;
 }
+/* ---------- 5 ÅR FREM ----------
+   Hvert år bygges af året før med samme regler som "Nyt budgetår" (slutdatoer, kendte prisændringer, frigjorte penge),
+   og oveni lægges det, appen ved kommer: afdragsfrihed der udløber, billån der er betalt, efterskole og børneydelse der stopper. Kun en beregning – intet gemmes i budgetterne. */
+const OUT_N = 5, outCfg = () => Object.assign({infl: 2, io: true}, S.hh.outlook || {});
+function outYears(s){ const m = String(s || '').replace(',', '.').replace('½', '.5').match(/(\d+)?\s*(\.\d+)?/); return m ? (+(m[1] || 0) + +(m[2] || 0)) : 0; }
+/* ekstra ydelse, når en afdragsfri del skal afdrages som annuitet over restløbetiden */
+function ioExtra(){
+  const out = [], ml = (S.loans || {}).lines || {};
+  Object.keys(ml).forEach(id => { const m = ml[id] || {}; (m.parts || []).filter(p => p.afdragsfri && +p.rest > 0 && +p.kupon > 0).forEach(p => { const til = p.afdragsfriTil || m.afdragsfriTil; if (!/^\d{4}-\d{2}/.test(til || '')) return;
+    const ty = +til.slice(0, 4), tm = +til.slice(5, 7) - 1, as = String(p.asOf || m.asOf || ''), left = outYears(p.restlobetid), n = Math.round(left && /^\d{4}-\d{2}/.test(as) ? left * 12 - ((ty - +as.slice(0, 4)) * 12 + tm - (+as.slice(5, 7) - 1)) : ((+p.udlob || ty + 20) - ty) * 12 - 6);
+    if (n < 12) return; const i = +p.kupon / 1200, rente = p.rest * i, yd = p.rest * i / (1 - Math.pow(1 + i, -n)), nx = tm === 11 ? [ty + 1, 0] : [ty, tm + 1];
+    out.push({id, name: p.name, til, t: nx[0] * 12 + nx[1], md: Math.round(yd - rente), rest: +p.rest, n}); }); });
+  return out;
+}
+function outlook(){
+  const ys = Object.keys(S.years).filter(y => !S.years[y].draft).map(Number).sort((a, b) => a - b), y0 = Math.min(new Date().getFullYear(), ys[ys.length - 1]), b0 = S.years[y0]; if (!b0) return null;
+  const cf = outCfg(), rows = [], tl = incTransfers(b0), np = Math.max(1, tl.length), io = ioExtra(), sim = efsSim(), car = carLoanInfo(b0);
+  let b = b0, saldo = calc(b0).endBal;
+  const c0 = calc(b0); rows.push({y: y0, res: c0.res, inc: c0.incT, exp: c0.expT, ev: [], saldo, base: true});
+  const carEnd = (() => { if (!car || car.l.endDate || car.rest == null || !car.rate || !car.pay) return null; const q = loanRun(car.rest, car.rate, car.pay); if (!q) return null; const a = car.asOf ? new Date(car.asOf + 'T12:00:00') : new Date(); return {t: a.getFullYear() * 12 + a.getMonth() + q.n, pay: sum(car.l.amounts) / 12, l: car.l}; })();
+  const inY = (t, y) => Math.max(0, Math.min(12, (y + 1) * 12 - t)); // antal måneder i år y fra og med måned t
+  for (let k = 1; k <= OUT_N; k++){
+    const y = y0 + k, real = S.years[y] && !S.years[y].draft ? S.years[y] : null, prev = b;
+    b = real || buildNextYear(prev, {latest: true, resetOneOff: true, index: cf.infl, indexVar: true, carry: false, raise: false, avgVar: true}).nb;
+    const c = calc(b), ev = []; let exp = c.expT, inc = c.incT;
+    for (const {l, c: cat} of allLines(prev)){ const e = ymParse(l.endDate); if (!e || cat.type === 'income') continue; const a = sum(l.amounts); if (!a) continue;
+      if (e.y === y || (e.y === y - 1 && e.m < 11) || (e.y === y - 1 && e.m === 11)) { const h = findLineIn(b, l.id), d = Math.round((h ? sum(h.l.amounts) : 0) - a); if (d) ev.push({ic: '✓', t: `${l.name} ${e.y === y ? 'slutter ' + MONL[e.m] : 'er betalt'}`, d}); } }
+    if (!real){
+      io.forEach(x => { const m = inY(x.t, y); if (m && !cf.io) return; if (m){ const d = x.md * m; exp += d; ev.push({ic: '🏠', t: `Afdrag på realkredit (${x.name}), ${m === 12 ? kr(x.md) + '/md' : kr(x.md) + '/md i ' + m + ' mdr.'}`, d, io: true}); } });
+      if (carEnd){ const m = inY(carEnd.t, y); if (m){ const d = -Math.round(carEnd.pay * m); exp += d; ev.push({ic: '🚗', t: 'Billånet er betalt' + (m < 12 ? ` fra ${MONL[12 - m]}` : ''), d}); } }
+      for (const kd of S.hh.children || []){ const p = ymParse(kd.born); if (!p) continue; const h = childLineFor(b, kd.name), a = h ? sum(h.l.amounts) : 0; if (!a || h.l.endDate) continue;
+        const stop = (p.y + 18) * 12 + (String(kd.born).includes('-') ? p.m : 0), m = inY(stop, y); if (m){ const d = Math.round(a * m / 12); inc -= d; ev.push({ic: '🧒', t: `${kd.name} er fyldt 18: ${m < 12 ? 'børneydelsen stopper' : 'ingen børneydelse'}`, d}); } }
+    }
+    if (sim){ let d = 0; for (let m = 0; m < 12; m++) d += sim.miss[y * 12 + m] || 0; d = Math.round(d); if (d){ const who = sim.kids.filter(x => x.short && Math.floor(x.s0 / 12) <= y && Math.floor((x.s0 + sim.rates - 1) / 12) >= y).map(x => x.name); exp += d; ev.push({ic: '🎒', t: `Efterskole${who.length ? ' ' + who.join(' og ') : ''}, ud over opsparingen`, d}); } }
+    const res = inc - exp; saldo += res;
+    rows.push({y, res, inc, exp, ev, saldo, real: !!real});
+  }
+  rows.forEach(x => { x.need = Math.max(0, -x.res) / 12 / np; });
+  // fast forhøjelse fra næste år, så årene 1-5 tilsammen går i 0
+  const fut = rows.slice(1), even = Math.max(0, -sum(fut.map(x => x.res))) / (12 * fut.length * np);
+  return {rows, np, even, io, cf, y0, tl, sim, carEnd};
+}
+const up50 = v => Math.ceil(v / 50) * 50;
+function outCard(){
+  let o; try { o = outlook(); } catch (e){ return ''; } if (!o) return '';
+  const fut = o.rows.slice(1), worst = fut.reduce((a, x) => x.res < a.res ? x : a, fut[0]), mx = Math.max(1, ...o.rows.map(x => Math.abs(x.res))), last = fut[fut.length - 1];
+  const row = x => `<div class="orow"><div class="oh"><b>${x.y}${x.base ? ' <span class="muted" style="font-weight:400">budget</span>' : ''}</b><span class="obar" aria-hidden="true"><i class="${x.res < -DEFICIT_LIMIT ? 'neg' : 'pos'}" style="width:${Math.max(1.5, Math.abs(x.res) / mx * 100).toFixed(1)}%"></i></span><b class="num ${x.res < -DEFICIT_LIMIT ? 'st-crit' : 'st-good'}">${x.res > 0 ? '+' : ''}${kr(Math.round(x.res / 100) * 100)}</b></div>
+      ${x.ev.length ? `<ul class="oev">${x.ev.map(e => `<li><span>${e.ic} ${esc(e.t)}</span><span class="num">${e.d > 0 ? '−' : '+'}${kr(Math.abs(Math.round(e.d / 100) * 100))}</span></li>`).join('')}</ul>` : ''}
+      ${x.res < -DEFICIT_LIMIT ? `<div class="muted" style="font-size:12.5px">${o.np > 1 ? 'Hver skal' : 'I skal'} sætte ca. <b>${kr(up50(x.need))} mere ind pr. md</b>${x.base ? '' : ' end i ' + o.y0} for at ramme 0.</div>` : ''}</div>`;
+  return `<div class="card" id="outCard"><h2>5 år frem <span class="hint">${worst.res < -DEFICIT_LIMIT ? `hårdest i ${worst.y}: ${kr(Math.round(worst.res / 1000) * 1000)}` : 'ser fint ud'}</span></h2>
+    <p class="muted" style="margin:0 0 10px;font-size:13.5px">Årets resultat, hvis I ikke ændrer overførslerne. Et skøn – intet ændres i budgettet.</p>
+    ${o.io.length && o.cf.io ? `<div class="banner warn">🏠 <b>Afdragsfriheden på realkredit udløber ${dkDate(o.io[0].til)}.</b> Fortsætter lånet med afdrag, stiger ydelsen ca. <b>${kr(Math.round(sum(o.io.map(x => x.md)) / 100) * 100)} om måneden</b>. Tal med banken i god tid om ny afdragsfrihed eller omlægning. <a href="#besparelser/loanCard">Se lånet</a></div>` : ''}
+    <div class="olst">${o.rows.map(row).join('')}</div>
+    ${o.even > 50 ? `<div class="box" style="margin-top:10px"><h4>Hvis I vil fordele det jævnt</h4><p style="margin:0;font-size:14px">Ca. <b>${kr(up50(o.even))} mere pr. person pr. md</b> i alle årene ${fut[0].y}–${last.y} dækker det hele. De første år bliver der overskud, som I lægger til side til de dyre år.</p></div>` : ''}
+    <div class="row2" style="margin-top:12px"><label class="field">Prisstigninger pr. år<select class="inp" data-outl="infl">${[0, 1, 2, 3, 4].map(v => `<option value="${v}" ${+o.cf.infl === v ? 'selected' : ''}>${v} %</option>`).join('')}</select></label>
+    ${o.io.length ? `<label class="field">Realkredit efter ${o.io[0].til.slice(0, 4)}<select class="inp" data-outl="io"><option value="1" ${o.cf.io ? 'selected' : ''}>Afdrag begynder</option><option value="0" ${o.cf.io ? '' : 'selected'}>Ny afdragsfrihed</option></select></label>` : ''}</div>
+    <details class="fold" style="margin-top:10px"><summary>Sådan er det regnet</summary><ul class="muted" style="margin:6px 0 0;padding-left:18px;font-size:13px">
+      <li>Hvert år bygger på året før med slutdatoer og kendte prisændringer. Udgifter og forsikringer stiger med den valgte procent. Lån, opsparing, overførsler og børneydelse holdes uændrede.</li>
+      ${o.io.map(x => `<li>${esc(x.name)}: restgæld ${kr(x.rest)} afdrages over ${Math.round(x.n / 12 * 2) / 2 === Math.round(x.n / 12) ? Math.round(x.n / 12) : String(Math.round(x.n / 12 * 2) / 2).replace('.', ',')} år. Tallet er før skat, og bidrag og kurs er ikke med.</li>`).join('')}
+      ${o.sim ? `<li>Efterskole: priserne er ${o.sim.kids.every(k => k.known) ? 'jeres egne' : 'skøn'}, og opsparingen fortsætter som nu. Når den sidste rate er betalt i ${ymLabel(ymStr(Math.floor(o.sim.end / 12), o.sim.end % 12))}, kan de ${kr(o.sim.monthly)} om måneden bruges til andet. Det er ikke regnet med.</li>` : ''}
+      ${o.carEnd ? `<li>Billånet er betalt ca. ${ymLabel(ymStr(Math.floor((o.carEnd.t - 1) / 12), (o.carEnd.t - 1) % 12))} med den nuværende ydelse.</li>` : ''}
+      <li>Uforudsete udgifter, lønstigninger og skat er ikke med.</li></ul></details></div>`;
+}
+document.addEventListener('change', e => { const k = e.target && e.target.dataset && e.target.dataset.outl; if (!k) return; S.hh.outlook = Object.assign({}, S.hh.outlook, {[k]: k === 'io' ? e.target.value === '1' : +e.target.value}); saveHH(); const c = $('#outCard'); if (c){ const d = c.classList.contains('collapsed'); c.outerHTML = outCard(); addCardToggles(); const n = $('#outCard'); if (n && !d && n.classList.contains('collapsed')) n.querySelector('.ctog').click(); } });
 /* ---------- FAMILIE ---------- */
 function vFamily(){
   const b = B();
@@ -1076,14 +1141,14 @@ function efsSim(extra = 0, xFrom = 0){
     if (dep && tD >= t0) add(tD, {k: k.name, v: dep, dep: true});
     for (let i = 0; i < rates; i++) add(s0 + i, {k: k.name, v: k.price / rates});
     return Object.assign({}, k, {dep, s0, tD, depPaid: !!dep && tD < t0, short: 0, shortDep: 0, balAtStart: 0}); });
-  const end = Math.max(...out.map(k => Math.max(k.s0 + rates - 1, k.tD))); let bal = +d.balance;
+  const end = Math.max(...out.map(k => Math.max(k.s0 + rates - 1, k.tD))); let bal = +d.balance; const miss = {};
   for (; t <= end; t++){
     const st = out.find(k => k.s0 === t); if (st) st.balAtStart = Math.round(bal);
-    for (const x of pay[t] || []){ if (bal >= x.v) bal -= x.v; else { const kk = out.find(k => k.name === x.k); kk.short += x.v - bal; if (x.dep) kk.shortDep += x.v - bal; bal = 0; } }
+    for (const x of pay[t] || []){ if (bal >= x.v) bal -= x.v; else { const kk = out.find(k => k.name === x.k); kk.short += x.v - bal; miss[t] = (miss[t] || 0) + x.v - bal; if (x.dep) kk.shortDep += x.v - bal; bal = 0; } }
     bal += (t <= D.maxT ? (D.dep[t] || 0) : D.last) + (t >= xFrom ? extra : 0);
   }
   out.forEach(k => { k.short = Math.round(k.short); k.shortDep = Math.round(k.shortDep); });
-  return {kids: out, rates, t0, total: out.reduce((s2, k) => s2 + k.short, 0), monthly: D.last, end};
+  return {kids: out, rates, t0, total: out.reduce((s2, k) => s2 + k.short, 0), monthly: D.last, end, miss};
 }
 function efsExtra(xFrom){ const base = efsSim(); if (!base || !base.total) return 0; let lo = 0, hi = 20000; if (efsSim(hi, xFrom).total > 0) return null;
   while (hi - lo > 10){ const mid = Math.round((lo + hi) / 2); if (efsSim(mid, xFrom).total > 0) lo = mid; else hi = mid; } return Math.ceil(hi / 50) * 50; }
@@ -2320,6 +2385,10 @@ function reminderItems(b){
   try { const n0 = new Date(); if (n0.getMonth() >= 10) kidSaveRows().forEach((r, i) => { if (r.s.remind && r.has && r.gap && r.plan.length && r.plan[0][0] === n0.getFullYear() && !r.selfY) items.push(['🧒', `Børneopsparing: indsæt ${kr(r.plan[0][1])} til ${r.k.name} inden nytår – så er I tættere på målet på ${kr(r.goal)}`, 'href', '#familie/ks-' + i]); }); } catch (e){}
   try { const dl = vurdDeadline(), v = vurdInfo(); if (dl && v.verdict !== 'ok' && (dl - new Date()) / 864e5 <= 45 && dl >= new Date(new Date().setHours(0, 0, 0, 0))) items.push(['🏠', `Ejendomsvurdering: ${v.verdict === 'klag' ? 'Claude anbefaler at klage' : 'tjek vurderingen'} – fristen er ${dkDate(v.deadline)}`, 'act', 'goPapers', v.verdict === 'klag' ? '' : 'opt']); } catch (e){}
   try { if (efsKids().length && efsLine(b) && !efsSim() && efsCard(b)) items.push(['🎒', 'Skriv saldoen på efterskoleopsparingen, så regner appen efterskoleplanen ud', 'act', 'efsEdit']); } catch (e){}
+  try { const kx = window.FBKey && window.FBKey(); if (kx){ const ds = kx.exp ? Math.ceil((new Date(kx.exp + 'T23:59:00') - now) / 864e5) : null;
+    if (ds == null) items.push(['🔑', 'Skriv, hvornår GitHub-nøglen på denne enhed udløber, så minder appen jer om det i tide', 'act', 'keyExp']);
+    else if (ds < 0) items.unshift(['🔑', `GitHub-nøglen udløb ${dkDate(kx.exp)} – lav en ny, ellers synkroniseres der ikke. Har I skiftet den, så ret datoen`, 'act', 'keyExp']);
+    else if (ds <= 30) items[ds <= 7 ? 'unshift' : 'push'](['🔑', `GitHub-nøglen udløber ${dkDate(kx.exp)} – lav en ny inden da, ellers stopper synkroniseringen`, 'act', 'keyExp']); } } catch (e){}
   const pend = b.linked ? pendingFromPrev(S.year).length : 0;
   if (pend) items.push(['🔄', `${pend} ændring${pend > 1 ? 'er' : ''} fra ${+S.year - 1} venter på din godkendelse`, 'act', 'syncReview']);
   const nx = S.years[String(+b.year + 1)];
@@ -4751,6 +4820,7 @@ const ACTS = {
   loanEdit(t){ loanModal(t.dataset.l); },
   loanSeen(){ S.loans = Object.assign({lines: {}}, S.loans); S.loans.check = Object.assign({}, S.loans.check, {seen: (S.loans.check || {}).date}); saveLoans(); render(); },
   history(){ if (window.FBHistory) window.FBHistory(); },
+  keyExp(){ closeModal(); if (window.FBKeySetup) window.FBKeySetup(); },
   goPapers(){ const cy = String(new Date().getFullYear()); if (S.years[cy] && S.year !== cy){ S.year = cy; store.set('budget.year', S.year); } goCard('oversigt', 'paperCard'); },
   goWealth(){ goCard('besparelser', 'wealthCard'); setTimeout(wealthModal, 80); },
   wealthEdit(){ wealthModal(); },

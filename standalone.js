@@ -257,6 +257,9 @@
       <div class="row2" style="margin-top:8px"><label class="field">Gren<input class="inp" id="sgBranch" value="${esc(c.branch)}" autocapitalize="off"></label>
       <label class="field">Filnavn<input class="inp" id="sgPath" value="${esc(c.path)}" autocapitalize="off"></label></div>
       <label class="field" style="margin-top:8px">Adgangsnøgle (fine-grained token)<input class="inp" id="sgToken" name="password" type="password" value="${esc(c.token)}" autocomplete="current-password" placeholder="github_pat_…"></label>
+      <label class="field" style="margin-top:8px;max-width:260px">Nøglen udløber<input class="inp" id="sgExp" type="date" value="${esc(c.exp || '')}"></label>
+      <p class="muted" style="font-size:12.5px;margin:4px 0 0">Datoen står på <a href="https://github.com/settings/personal-access-tokens" target="_blank" rel="noopener">GitHubs side med nøgler</a>. Så siger appen til 30 dage før. Uden udløbsdato: <button type="button" class="linkb" id="sgNoExp">nøglen udløber aldrig</button>.</p>
+      <div id="sgExpMsg" class="muted" style="font-size:12.5px">${c.exp === 'aldrig' ? '✓ Noteret: nøglen udløber aldrig.' : ''}</div>
       <details class="fold" style="margin-top:10px"><summary>Sådan laver du nøglen</summary><ol>
         <li>Opret et <b>privat</b> repo på GitHub, fx <i>familiebudget-data</i> (sæt flueben i “Add a README”).</li>
         <li>Gå til GitHub → Settings → Developer settings → Personal access tokens → <b>Fine-grained tokens</b> → Generate new token.</li>
@@ -268,7 +271,9 @@
       ${Sync.cfg ? '<div class="box" style="margin-top:10px"><h4 style="margin:0 0 4px">Versionshistorik</h4><p class="muted" style="margin:0 0 8px;font-size:13px">Hver gang budgettet gemmes, bliver den tidligere version liggende på GitHub. Her kan du se, hvad der er ændret, og hente en tidligere version tilbage.</p><button type="button" class="btn small" id="sgHist">Vis tidligere versioner</button></div>' : ''}
       <div class="acts">${Sync.cfg ? '<button type="button" class="btn danger" id="sgOff">Slå synk fra</button>' : ''}<span class="sp"></span><button type="button" class="btn" id="sgClose">Luk</button>${Sync.cfg ? '<button type="button" class="btn" id="sgNow">Synk nu</button>' : ''}<button type="submit" class="btn primary" id="sgSave">Gem og synk</button></div></form>`;
     document.body.appendChild(m);
-    const close = () => m.remove();
+    const close = () => m.remove(); let noExp = c.exp === 'aldrig';
+    m.querySelector('#sgExp').onchange = e => { if (e.target.value){ noExp = false; m.querySelector('#sgExpMsg').textContent = ''; } };
+    m.querySelector('#sgNoExp').onclick = () => { noExp = true; m.querySelector('#sgExp').value = ''; m.querySelector('#sgExpMsg').textContent = '✓ Noteres, når du trykker Gem og synk.'; };
     m.addEventListener('mousedown', e => { if (e.target === m) close(); });
     m.querySelector('#sgClose').onclick = close;
     const off = m.querySelector('#sgOff'); if (off) off.onclick = () => { Sync.save(null); close(); };
@@ -276,11 +281,12 @@
     const hb = m.querySelector('#sgHist'); if (hb) hb.onclick = () => { close(); openHistory(); };
     m.querySelector('#sgForm').onsubmit = async ev => { ev.preventDefault();
       const v = id => m.querySelector(id).value.trim();
-      const cfg = { owner: v('#sgOwner'), repo: v('#sgRepo'), branch: v('#sgBranch') || 'main', path: v('#sgPath') || 'budget-data.json', token: v('#sgToken') };
+      const cfg = { owner: v('#sgOwner'), repo: v('#sgRepo'), branch: v('#sgBranch') || 'main', path: v('#sgPath') || 'budget-data.json', token: v('#sgToken') }; const ex = v('#sgExp') || (noExp ? 'aldrig' : ''); if (ex) cfg.exp = ex;
+      if (Sync.cfg && Sync.cfg.token !== cfg.token && ex && ex === Sync.cfg.exp && ex !== 'aldrig') delete cfg.exp; // ny nøgle: den gamle dato gælder ikke længere
       if (!cfg.owner || !cfg.repo || !cfg.token){ alertIn(m, 'Udfyld brugernavn, repo og nøgle.'); return; }
       Sync.save(cfg); askPersist(); m.querySelector('#sgSave').textContent = 'Forbinder…';
       await Sync.run();
-      if (Sync.status === 'error'){ m.querySelector('#sgSave').textContent = 'Gem og synk'; alertIn(m, Sync.msg); } else close();
+      if (Sync.status === 'error'){ m.querySelector('#sgSave').textContent = 'Gem og synk'; alertIn(m, Sync.msg); } else { close(); window.dispatchEvent(new Event('fbkey')); }
     };
   }
   /* ---------- versionshistorik ---------- */
@@ -316,6 +322,7 @@
     }
     showList();
   }
+  window.FBKey = () => Sync.cfg && Sync.cfg.exp !== 'aldrig' ? { exp: Sync.cfg.exp || '' } : null; window.FBKeySetup = openSetup;
   window.FBHistory = () => { if (Sync.cfg) openHistory(); else openSetup(); };
   function storageOK(){ const k = 'familiebudget.probe'; if (!lsSet(k, '1')) return false; const ok = lsGet(k) === '1'; try { localStorage.removeItem(k); } catch (e) {} return ok; }
   function askPersist(){ try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) {} }
@@ -324,7 +331,7 @@
   document.addEventListener('click', e => { if (e.target.closest('[data-act="syncSetup"]')){ e.preventDefault(); openSetup(); } });
 
   /* ---------- ny version ---------- */
-  const APP_VERSION = 'familiebudget-v111';
+  const APP_VERSION = 'familiebudget-v112';
   window.FB_VERSION = APP_VERSION.replace('familiebudget-v', '');
   let verShown = false, verChecked = 0;
   async function checkVersion(){

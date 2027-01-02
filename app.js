@@ -2017,10 +2017,31 @@ const BOTH_RE = /^(skat|pension)-\d{4}$/;
 function adults(){ const a = String(S.hh.names || '').split(/\s+og\s+|\s*&\s*|\s*,\s*/).map(x => x.trim().split(/\s+/)[0]).filter(Boolean); return a.length >= 2 ? a.slice(0, 2) : ['Person 1', 'Person 2']; }
 function whoCover(docs){ const A = adults(); let free = docs.filter(d => !d.who || !A.includes(d.who)).length; return A.map(p => docs.some(d => d.who === p) || (free > 0 && free-- > 0)); }
 function whoMissing(docs){ const c = whoCover(docs); return adults().filter((p, i) => !c[i]); }
-const upBtn = (lid, who, primary, txt) => `<label class="btn small${primary ? ' primary' : ''}" style="margin-top:4px">📎 ${esc(txt || (who ? who : 'Vedhæft fil'))}<input type="file" class="sr" data-docup="${esc(lid)}"${who ? ` data-who="${esc(who)}"` : ''} accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.csv,.txt,.json,.md"></label>`;
+const upBtn = (lid, who, primary, txt, kind) => `<label class="btn small${primary ? ' primary' : ''}" style="margin-top:4px">📎 ${esc(txt || (who ? who : 'Vedhæft fil'))}<input type="file" class="sr" data-docup="${esc(lid)}"${who ? ` data-who="${esc(who)}"` : ''}${kind ? ` data-kind="${esc(kind)}"` : ''} accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.csv,.txt,.json,.md"></label>`;
+/* ---------- HVILKE DOKUMENTER SKAL BRUGES PÅ EN FORSIKRING ----------
+   Ved hver fornyelse: ny police (pris og dækning) og betalingsoversigt (beløb måned for måned). Betingelser kun ved nye vilkår.
+   insurance/meta.lines[id].plan = {period: 'ÅÅÅÅ-MM' (periodens første måned), per, first, date} skrives, når Claude har læst en betalingsoversigt. */
+const INS_LEAD = 40, INS_BACK = 75, INS_DOCS = [['police', 'Police', 'pris og dækning for det nye år'], ['plan', 'Betalingsoversigt', 'beløbet måned for måned, også årlige afgifter (“Opkrævning – Betalingsplan”)']];
+const insDocName = k => (INS_DOCS.find(x => x[0] === k) || [0, k])[1].toLowerCase();
+function insDocKind(d){ if (d.kind) return d.kind; const r = ((S.papers || {}).read || {})[d.id], t = (r && r.kind || '') + ' ' + (d.name || '');
+  return /betalings(oversigt|plan)|opkr(æ|ae)vning/i.test(t) ? 'plan' : /betingelse|vilk(å|aa)r/i.test(t) ? 'terms' : /police/i.test(t) ? 'police' : ''; }
+// Den periode, der skal være papirer på nu: den næste fornyelse, når papirerne er på vej – ellers den, der løber.
+function insPeriod(m, now = new Date()){ const nx = nextRenewal(m); if (!nx) return null; return now >= new Date(nx - INS_LEAD * 864e5) ? nx : new Date(nx.getFullYear() - 1, nx.getMonth(), 1); }
+function insMissing(lid, rd){ const m = (S.ins.lines || {})[lid] || {}, since = isoD(new Date(rd - INS_BACK * 864e5)), till = isoD(new Date(+rd + 300 * 864e5)), k = ymKey(rd.getFullYear(), rd.getMonth());
+  const has = ((S.docs.lines || {})[lid] || []).filter(d => String(d.date || '') >= since && String(d.date || '') < till).map(insDocKind); if (m.plan && m.plan.period === k) has.push('plan');
+  return INS_DOCS.map(x => x[0]).filter(x => !has.includes(x)); }
+function insDocBox(lid){
+  const m = (S.ins.lines || {})[lid]; if (!m || !m.renewal) return ''; const hit = findLineIn(remBudget(), lid); if (!hit || viaOf(hit.l) !== 'selskab') return '';
+  const rd = insPeriod(m), miss = insMissing(lid, rd), nx = nextRenewal(m), pl = m.plan, ym = d => '1. ' + MONL[d.getMonth()] + ' ' + d.getFullYear();
+  return `<div style="font-size:13px;margin:0 0 8px"><b>Skal bruges ved hver fornyelse</b> <span class="muted">(perioden fra ${ym(rd)})</span>
+    ${INS_DOCS.map(([k, n, w]) => `<div class="docrow" style="font-size:13px"><span aria-hidden="true">${miss.includes(k) ? '⬜' : '✅'}</span><span style="flex:1;min-width:150px"><b>${n}</b> <span class="muted">– ${w}</span></span>${S.assets && miss.includes(k) ? upBtn(lid, '', false, 'Upload', k) : ''}</div>`).join('')}
+    <div class="docrow" style="font-size:13px"><span aria-hidden="true">➖</span><span style="flex:1;min-width:150px"><b>Betingelser</b> <span class="muted">– kun når vilkårene er ændret, eller I skifter selskab</span></span></div>
+    ${pl && pl.per ? `<p class="muted" style="margin:4px 0 0">Seneste betalingsoversigt: ${String(pl.per).replace('.', ',')} kr/md${pl.first && Math.abs(pl.first - pl.per) > 1 ? `, første betaling ${String(pl.first).replace('.', ',')} kr` : ''}.</p>` : ''}
+    <p class="muted" style="margin:4px 0 0">${new Date() >= new Date(nx - INS_LEAD * 864e5) ? (miss.length ? '<b>Papirerne er på vej nu</b>' : 'Alt er uploadet for den nye periode') : `Næste gang: omkring <b>${dShort(new Date(nx - INS_LEAD * 864e5))} ${new Date(nx - INS_LEAD * 864e5).getFullYear()}</b>`}${m.provider ? ` – hentes hos ${esc(m.provider)}` : ''}. Appen minder jer om det.</p></div>`;
+}
 function docsHtml(lid){
   const list = (S.docs.lines || {})[lid] || [], both = BOTH_RE.test(String(lid)), miss = both ? whoMissing(list) : [];
-  return `<div class="box" id="docbox-${lid}"><h4>Dokumenter</h4>${list.map((d, i) => `<div class="docrow"><span aria-hidden="true">${/pdf/.test(d.type) ? '📄' : /image/.test(d.type) ? '🖼' : '📎'}</span>${S.assets && S.assets.resolve ? `<a href="#" data-act="openDoc" data-l="${lid}" data-i="${i}">${esc(d.name)}</a>` : `<a href="/_blob/${esc(d.id)}" target="_blank" rel="noopener">${esc(d.name)}</a>`}<span class="muted" style="font-size:12px;flex:1">${d.who ? esc(d.who) + ' · ' : ''}${d.size ? Math.max(1, Math.round(d.size / 1024)) + ' KB · ' : ''}${esc(d.date || '')}${docReadTag(lid, d)}</span>${S.assets ? `<button class="btn ghost small danger" data-act="delDoc" data-l="${lid}" data-i="${i}">Slet</button>` : ''}</div>`).join('') || '<p class="muted" style="margin:0 0 6px;font-size:13px">Ingen dokumenter endnu – fx police, kontrakt eller kvittering.</p>'}
+  return `<div class="box" id="docbox-${lid}"><h4>Dokumenter</h4>${insDocBox(lid)}${list.map((d, i) => `<div class="docrow"><span aria-hidden="true">${/pdf/.test(d.type) ? '📄' : /image/.test(d.type) ? '🖼' : '📎'}</span>${S.assets && S.assets.resolve ? `<a href="#" data-act="openDoc" data-l="${lid}" data-i="${i}">${esc(d.name)}</a>` : `<a href="/_blob/${esc(d.id)}" target="_blank" rel="noopener">${esc(d.name)}</a>`}<span class="muted" style="font-size:12px;flex:1">${d.who ? esc(d.who) + ' · ' : ''}${d.size ? Math.max(1, Math.round(d.size / 1024)) + ' KB · ' : ''}${esc(d.date || '')}${docReadTag(lid, d)}</span>${S.assets ? `<button class="btn ghost small danger" data-act="delDoc" data-l="${lid}" data-i="${i}">Slet</button>` : ''}</div>`).join('') || '<p class="muted" style="margin:0 0 6px;font-size:13px">Ingen dokumenter endnu – fx police, kontrakt eller kvittering.</p>'}
     ${both ? `<p style="font-size:12.5px;margin:4px 0 2px">👥 <b>Skal uploades for jer begge</b> – I har hver jeres${!list.length ? ' – én fil for hver' : miss.length ? ` · <span class="badge warn">mangler ${esc(miss.join(' og '))}</span>` : ' · <span class="st-good">✓ begge er uploadet</span>'}</p>` : ''}
     ${S.assets ? (both ? `<span style="display:flex;gap:6px;flex-wrap:wrap">${adults().map(p => upBtn(lid, p, miss.includes(p))).join('')}</span>` : upBtn(lid)) : '<p class="muted" style="font-size:12.5px;margin:0">Dokumenter kan kun vedhæftes af ejeren af appen.</p>'}</div>`;
 }
@@ -2040,11 +2061,11 @@ function docReadTag(lid, d){
   return String(d.id).startsWith('gh:') ? ' · <span>⏳ venter på Claude – læses ' + readWhen() + '</span>' : ' · <span>kun gemt på denne enhed – slå GitHub-synk til, så Claude kan læse den</span>';
 }
 const refreshDocs = lid => { const el = $('#docbox-' + lid); if (el) el.outerHTML = docsHtml(lid); };
-async function uploadDoc(lid, file, who){
+async function uploadDoc(lid, file, who, kind){
   if (!S.assets) return; const ext = (file.name.split('.').pop() || '').toLowerCase(), type = DOC_TYPES[ext];
   if (!type){ toast('Filtypen understøttes ikke – brug PDF, billede, CSV eller tekst'); return; }
   toast('Uploader ' + file.name + '…');
-  try { const r = await S.assets.upload(file, {type}); S.docs.lines = S.docs.lines || {}; (S.docs.lines[lid] = S.docs.lines[lid] || []).push({id: r.id, name: file.name, type: r.contentType || type, size: r.sizeBytes || file.size, date: new Date().toISOString().slice(0, 10), ...(who ? {who} : {})}); saveDocs(); refreshDocs(lid); render(); toast('Dokumentet er gemt ✓'); }
+  try { const r = await S.assets.upload(file, {type}); S.docs.lines = S.docs.lines || {}; (S.docs.lines[lid] = S.docs.lines[lid] || []).push({id: r.id, name: file.name, type: r.contentType || type, size: r.sizeBytes || file.size, date: new Date().toISOString().slice(0, 10), ...(who ? {who} : {}), ...(kind ? {kind} : {})}); saveDocs(); refreshDocs(lid); render(); toast('Dokumentet er gemt ✓'); }
   catch (e){ toast(e && e.code === 'too_large' ? 'Filen er for stor (maks. 20 MB)' : e && e.code === 'quota_or_state' ? 'Der er ikke mere plads' : 'Kunne ikke gemme filen'); }
 }
 
@@ -2234,7 +2255,9 @@ function reminderItems(b){
   { const sm = chgSummary(), st = chgStreak(); if (sm && sm.diff <= chgP().threshold && st >= 6) items.push(['⚡', `${sm.bestName} har været billigere end ${chgP().provider} ${st} måneder i træk – overvej at skifte ladeaftale`, 'href', '#el', 'opt']); }
   try { taxReminders().forEach(x => items.push(x)); } catch (e){}
   try { const ls = loanState(); if (ls.miss.length && !ls.ck.date) items.push(['🏡', 'Udfyld realkreditlånets type, rente og restgæld (eller upload årsoversigten), så Claude kan tjekke omlægning', 'href', '#besparelser/loanCard', 'opt']); ioEnds().forEach(x => { if (todayStr() >= x.from && todayStr() <= x.til) items.push(['🏦', `Lav en ny aftale med banken om realkreditlånet${x.parts ? ' (' + x.parts + ')' : ''} – afdragsfriheden udløber ${dkDate(x.til)}`, 'href', '#besparelser/loanCard']); }); try { const bb = bankBrief(); if (bb.due) items.push(['🤝', `Book et møde med banken – oplægget er klar (${bb.why.join(', ')})`, 'href', '#besparelser/bankCard', 'opt']); } catch (e){} if (ls.act) items.push(['🏠', `Claude foreslår at undersøge en omlægning af realkreditlånet – se Realkredit-tjek`, 'href', '#besparelser/loanCard', 'opt']); } catch (e){}
-  try { papersDue().filter(r => !r.noRem).forEach(r => items.push([r.low ? '📄' : '📑', r.rem, 'act', 'goPapers'])); } catch (e){}
+  try { const pd = papersDue().filter(r => !r.noRem), grp = {}; pd.filter(r => r.k !== 'pol').forEach(r => items.push([r.low ? '📄' : '📑', r.rem, 'act', 'goPapers']));
+    pd.filter(r => r.k === 'pol').forEach(r => { const k = r.prov + r.ren + r.need.join(); (grp[k] = grp[k] || {r, names: []}).names.push(r.name); });
+    Object.values(grp).forEach(({r, names}) => items.push(['📄', `Forsikring: hent ny ${r.need.map(insDocName).join(' og ')}${r.prov ? ' hos ' + r.prov : ''} og upload for ${names.join(', ')} (fornyes ${r.ren})`, 'act', 'goPapers'])); } catch (e){}
   try { const n = new Date(), Y = n.getFullYear(); if (n >= new Date(Y, 0, 15) && n <= new Date(Y, 2, 31, 23, 59) && !wealthSnaps().some(x => x.date >= Y + '-01-01')) items.push(['📈', `Lav årets formuestatus for ${Y} – restgæld og saldoer pr. 1. januar`, 'act', 'goWealth', 'opt']); } catch (e){}
   try { endingSoon(remBudget()).forEach(x => { const amt = Math.round(monthlyEq(x.l)), nm = x.e.m === 11 ? {y: x.e.y + 1, m: 0} : {y: x.e.y, m: x.e.m + 1};
     items.push(['💸', x.set ? `${x.l.name}: sidste betaling ${MONL[x.e.m]} ${x.e.y}${amt ? ` – frigør ca. ${kr(amt)}/md fra ${MONL[nm.m]}` : ''}. Læg en plan for pengene` : `${x.l.name} slutter måske ${MONL[x.e.m]} ${x.e.y} (ifølge noten) – bekræft slutdatoen`, 'act', 'goEnd', x.set ? 'opt' : '']); }); } catch (e){}
@@ -3117,7 +3140,7 @@ const isoD = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '
 const dShort = d => d.getDate() + '. ' + MONL[d.getMonth()].slice(0, 3);
 function papersFor(Y){
   const now = new Date(), docsOf = k => (S.docs.lines || {})[k] || [], since = (k, ds) => docsOf(k).filter(d => String(d.date || '') >= ds), rows = [];
-  const add = o => { o.miss = o.both ? whoMissing(o.docs) : []; o.present = (o.docs.length > 0 && !o.miss.length) || !!o.done; if (o.both && o.miss.length && o.docs.length && o.rem) o.rem += ` – mangler ${o.miss.join(' og ')}`; o.unread = o.docs.filter(d => String(d.id).startsWith('gh:') && !docRead(o.lid, d)).length; o.read = o.present && !o.unread;
+  const add = o => { o.miss = o.both ? whoMissing(o.docs) : o.need || []; o.present = o.need ? !o.need.length : (o.docs.length > 0 && !o.miss.length) || !!o.done; if (o.both && o.miss.length && o.docs.length && o.rem) o.rem += ` – mangler ${o.miss.join(' og ')}`; o.unread = o.docs.filter(d => String(d.id).startsWith('gh:') && !docRead(o.lid, d)).length; o.read = o.present && !o.unread;
     o.due = !o.present && now >= o.from && now <= o.to; o.missed = !o.present && now > o.to; rows.push(o); };
   const ml = (mortgageLines(remBudget())[0] || {}).l;
   if (ml) add({k: 'loan', ic: '🏡', lid: ml.id, name: `Årsoversigt ${Y - 1} fra ${/totalkredit/i.test(ml.name) ? 'Totalkredit' : 'realkreditinstituttet'}`, why: 'renter til skatten, restgæld og realkredit-tjek', rem: `Upload årsoversigten for ${Y - 1} fra ${/totalkredit/i.test(ml.name) ? 'Totalkredit' : 'realkreditinstituttet'} (kommer omkring 10. januar) – Claude læser renter og restgæld til skatten og realkredit-tjekket`, exp: new Date(Y, 0, 10), from: new Date(Y, 0, 10), to: new Date(Y, 3, 30, 23, 59), docs: since(ml.id, Y + '-01-01')});
@@ -3128,14 +3151,15 @@ function papersFor(Y){
   add({k: 'forsk', ic: '🏛', lid: 'skat-' + (Y + 1), name: `Forskudsopgørelse ${Y + 1}`, both: true, why: 'tjek renter og fradrag for næste år', exp: new Date(Y, 10, 20), from: new Date(Y, 10, 22), to: new Date(Y, 11, 31, 23, 59), docs: since('skat-' + (Y + 1), Y + '-11-01'), done: (tn.check || {}).gemt, noRem: true});
   try { insLines(remBudget()).forEach(({l}) => { const m = (S.ins.lines || {})[l.id]; if (!m || !m.renewal || !sum(l.amounts) || viaOf(l) !== 'selskab') return;
     const rd = new Date(Y, +m.renewal - 1, 1), D = 864e5;
-    add({k: 'pol', ic: '📄', lid: l.id, name: l.name, why: `fornyes 1. ${MONL[+m.renewal - 1]}`, rem: `Upload den nye police for ${l.name} (fornyes 1. ${MONL[+m.renewal - 1]}) – Claude tjekker pris og dækning`, low: true, exp: new Date(rd - 30 * D), from: new Date(rd - 30 * D), to: new Date(+rd + 30 * D), docs: docsOf(l.id).filter(d => String(d.date || '') >= isoD(new Date(rd - 75 * D)))}); }); } catch (e){}
+    const need = insMissing(l.id, rd), ren = '1. ' + MONL[+m.renewal - 1];
+    add({k: 'pol', ic: '📄', lid: l.id, name: l.name, prov: m.provider || '', ren, need, why: `police + betalingsoversigt · fornyes ${ren}`, rem: `Upload ${need.map(insDocName).join(' og ')} for ${l.name} (fornyes ${ren})`, low: true, exp: new Date(rd - INS_LEAD * D), from: new Date(rd - INS_LEAD * D), to: new Date(+rd + 45 * D), docs: docsOf(l.id).filter(d => String(d.date || '') >= isoD(new Date(rd - INS_BACK * D)))}); }); } catch (e){}
   { const far = new Date(9999, 0, 1); add({k: 'vurd', ic: '🏠', lid: 'ejendomsvurdering', name: 'Ny ejendomsvurdering', why: 'Claude tjekker ejendomsskatten, om I skal klage, og klagefristen', exp: far, from: far, to: far, docs: docsOf('ejendomsvurdering'), noRem: true}); }
   return rows.sort((a, b) => a.exp - b.exp);
 }
 const READ_HM = [19, 33]; // Claude tjekker for nye dokumenter hver aften kl. 19.33
 function readWhen(){ const n = new Date(); return (n.getHours() * 60 + n.getMinutes() < READ_HM[0] * 60 + READ_HM[1] - 2 ? 'i aften' : 'i morgen aften') + ' kl. ' + READ_HM[0] + '.' + READ_HM[1]; }
 function readReq(){ const r = (S.req || {}).readDocs, last = (S.papers || {}).lastRun; return r && (!last || r > last) ? r : null; }
-function papersDue(){ const Y = new Date().getFullYear(); return papersFor(Y).concat(papersFor(Y + 1).filter(r => r.k === 'pol')).filter(r => r.due); }
+function papersDue(){ const Y = new Date().getFullYear(); return papersFor(Y - 1).filter(r => r.k === 'pol').concat(papersFor(Y), papersFor(Y + 1).filter(r => r.k === 'pol')).filter(r => r.due); }
 function paperStatus(r){
   if (r.k === 'vurd'){ const v = vurdInfo(), dl = vurdDeadline();
     if (r.unread) return '<span class="badge">⏳ venter på Claude</span>';
@@ -3146,6 +3170,7 @@ function paperStatus(r){
   if (r.both && r.docs.length && r.miss.length && !r.done) return `<span class="badge warn">⚠ mangler ${esc(r.miss.join(' og '))}</span>`;
   if (r.present && r.unread) return '<span class="badge">⏳ venter på Claude</span>';
   if (r.present) return `<span class="badge good">✓ ${r.docs.length ? 'læst' : 'tjekket'}</span>`;
+  if (r.need && r.need.length && r.need.length < INS_DOCS.length) return `<span class="badge${r.due ? ' warn' : ''}">${r.due ? '⚠ ' : ''}mangler ${esc(r.need.map(insDocName).join(' og '))}</span>`;
   if (r.due) return '<span class="badge warn">⚠ upload</span>';
   if (r.missed) return '<span class="muted" style="font-size:12.5px">ikke uploadet</span>';
   return `<span class="muted" style="font-size:12.5px">kommer ca. ${dShort(r.exp)}</span>`;
@@ -3153,7 +3178,7 @@ function paperStatus(r){
 function paperRow(r){
   const pt = r.k === 'prop' ? ((S.papers || {}).propTax || {})[r.lid.slice(-4)] : null;
   const det = pt && (pt.note || pt.total) ? `<div style="font-size:12.5px;margin-top:2px">${pt.total ? '<b>' + kr(+pt.total) + '/år</b> ' : ''}${esc(pt.note || '')}</div>` : r.k === 'pens' && r.read && (S.papers || {}).pension ? '<div style="font-size:12.5px;margin-top:2px">Se Forsikringer → Pension og dækninger</div>' : r.k === 'vurd' && vurdInfo() ? vurdDet(vurdInfo()) : '';
-  const up = S.assets && r.k === 'vurd' ? upBtn(r.lid, '', false, 'Upload') : S.assets && !r.present && (r.due || /loan|prop|pens/.test(r.k) || r.both && r.docs.length) ? (r.both ? `<span style="display:flex;gap:6px;flex-wrap:wrap">${r.miss.map(p => upBtn(r.lid, p, r.due, 'Upload ' + p)).join('')}</span>` : upBtn(r.lid, '', r.due, 'Upload')) : '';
+  const up = S.assets && r.need ? (r.due && r.need.length ? `<span style="display:flex;gap:6px;flex-wrap:wrap">${r.need.map(k => upBtn(r.lid, '', true, 'Upload ' + insDocName(k), k)).join('')}</span>` : '') : S.assets && r.k === 'vurd' ? upBtn(r.lid, '', false, 'Upload') : S.assets && !r.present && (r.due || /loan|prop|pens/.test(r.k) || r.both && r.docs.length) ? (r.both ? `<span style="display:flex;gap:6px;flex-wrap:wrap">${r.miss.map(p => upBtn(r.lid, p, r.due, 'Upload ' + p)).join('')}</span>` : upBtn(r.lid, '', r.due, 'Upload')) : '';
   return `<div class="paprow" id="pap-${esc(r.lid)}"><span aria-hidden="true">${r.ic}</span><span class="pn"><b>${esc(r.name)}</b>${r.both ? ' <span class="badge" title="I har hver jeres – upload én for hver">👥 for jer begge</span>' : ''}<span class="muted" style="font-size:12.5px"> · ${esc(r.why)}${r.docs.length ? ' · ' + r.docs.length + ' fil' + (r.docs.length > 1 ? 'er' : '') : ''}</span>${det}</span><span class="ps">${paperStatus(r)}</span>${up}</div>`;
 }
 function papersCard(){
@@ -3162,7 +3187,7 @@ function papersCard(){
   return `<div class="card" id="paperCard" ${!due.length && !unread && !readReq() ? 'data-done="1"' : ''}><h2>Dokumenter ${Y} ${unread && !due.length ? `<span class="badge stb">⏳ ${unread} venter på Claude</span>` : stBadge(due.length, 'skal uploades', 'Alt på plads')}</h2>
     <p class="muted" style="margin:0 0 6px;font-size:13px">Papirer, der kommer hvert år. Upload dem her, så læser Claude dem og lægger tallene de rigtige steder (skat, realkredit, forsikringer) – I godkender ændringer i budgettet.</p>
     ${main.map(paperRow).join('')}
-    ${pol.length ? `<details class="fold" ${polDue ? 'open' : ''} style="margin-top:6px"><summary>Forsikringspolicer ved fornyelse (${pol.length})${polDue ? ` <span class="badge warn">${polDue} skal uploades</span>` : ''}</summary>${pol.map(paperRow).join('')}</details>` : ''}
+    ${pol.length ? `<details class="fold" ${polDue ? 'open' : ''} style="margin-top:6px"><summary>Forsikringer ved fornyelse (${pol.length})${polDue ? ` <span class="badge warn">${polDue} skal uploades</span>` : ''}</summary>${pol.map(paperRow).join('')}</details>` : ''}
     ${!S.assets ? '<p class="muted" style="font-size:12.5px;margin:8px 0 0">Slå GitHub-synk til for at uploade, så Claude kan læse dokumenterne.</p>' : ''}
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px">${readReq() ? `<span class="badge">⏳ Bestilt – Claude læser ${readWhen()}</span>` : `<button class="btn small${unread ? ' primary' : ''}" data-act="readNow">📖 Læs mine dokumenter</button><span class="muted" style="font-size:12.5px">${unread ? 'Nye dokumenter læses ' + readWhen() + ' – også uden tryk.' : 'Claude tjekker hver aften kl. 19.33 for nye dokumenter.'}</span>`}${(S.papers || {}).lastRun ? `<span class="muted" style="font-size:12px;flex-basis:100%">Sidst læst ${esc(dkDate(String(S.papers.lastRun).slice(0, 10)))}</span>` : ''}</div></div>`;
 }
@@ -3507,6 +3532,9 @@ function wheelEvents(){
   try { const grp = {}; insLines(b).forEach(({l}) => { const m = (S.ins.lines || {})[l.id]; if (!m || !m.renewal || !sum(l.amounts) || viaOf(l) !== 'selskab') return;
     [Y, Y + 1].forEach(y => { const rd = new Date(y, +m.renewal - 1, 1), k = (m.provider || '') + rd.getTime(); (grp[k] = grp[k] || {rd, prov: m.provider, names: []}).names.push(l.name); }); });
     Object.values(grp).forEach(g => { add(new Date(g.rd - 30 * D), '🛡', `Opsig senest i dag, hvis I vil skifte: ${g.names.join(', ')}`, `${g.prov ? g.prov + ' – ' : ''}fornyes 1. ${MONL[g.rd.getMonth()]}. Sammenlign prisen først.`, 'ins' + g.rd.getTime(), {href: '#forsikringer'}); }); } catch (e){}
+  // Forsikringspapirer ved fornyelse
+  try { const grp = {}; [Y, Y + 1].forEach(y => papersFor(y).filter(r => r.k === 'pol' && r.need.length).forEach(r => { const k = r.prov + (+r.from); (grp[k] = grp[k] || {r, names: []}).names.push(r.name); }));
+    Object.values(grp).forEach(({r, names}) => add(r.from, '📄', `Upload police og betalingsoversigt: ${names.join(', ')}`, `${r.prov ? 'Hentes hos ' + r.prov + ' – ' : ''}fornyes ${r.ren}.`, 'pol' + r.prov + (+r.from), {href: '#oversigt/paperCard'})); } catch (e){}
   // Dokumenter
   try { [Y, Y + 1].forEach(y => papersFor(y).filter(r => r.k !== 'pol' && r.k !== 'vurd').forEach(r => add(r.from, r.k === 'aars' || r.k === 'forsk' ? '🏛' : '📑', r.k === 'aars' ? `Årsopgørelsen for ${y - 1} er klar – tjek den` : r.k === 'forsk' ? `Forskudsopgørelsen for ${y + 1} er klar – tjek den` : `Upload: ${r.name}`, r.both ? 'For jer begge – ' + (r.why || '') : r.why, 'pap' + r.lid, {up: r.lid, miss: r.both ? r.miss : null, done: r.present}))); } catch (e){}
   // Skat
@@ -3796,7 +3824,7 @@ document.addEventListener('change', e => {
   if (t.id === 'shotIn' && t.files.length){ importShots([...t.files]); t.value = ''; }
   if (t.dataset.pbank != null){ const m = +t.dataset.pbank, y = m === 0 ? String(+S.year - 1) : S.year, pb = S.years[y], pm = m === 0 ? 11 : m - 1, v = parseAmtDk(t.value);
     if (pb){ pb.bank = pb.bank || {}; if (t.value.trim() === '') delete pb.bank[pm]; else if (isFinite(v)) pb.bank[pm] = whole(v); saveYear(y); render(); } }
-  if (t.dataset && t.dataset.docup && t.files[0]){ uploadDoc(t.dataset.docup, t.files[0], t.dataset.who || ''); t.value = ''; }
+  if (t.dataset && t.dataset.docup && t.files[0]){ uploadDoc(t.dataset.docup, t.files[0], t.dataset.who || '', t.dataset.kind || ''); t.value = ''; }
   if (t.dataset.im !== undefined){ const lid = t.dataset.im; const m = S.ins.lines[lid] || (S.ins.lines[lid] = {}); m[t.dataset.k] = t.value; saveIns(); }
 });
 function md(s){

@@ -2055,7 +2055,7 @@ function docRead(lid, d){ const id = d && d.id; if (!id) return null;
   if (/^mobiltilbud-/.test(String(lid))){ const tm = ((((S.tel || {}).providers || {})[String(lid).slice(12)]) || {}).docRead; if (tm && tm[id]) return tm[id]; }
   if (/^(lade|el)tilbud-/.test(String(lid))){ const cm = ((((S.chg || {}).providers || {})[String(lid).replace(/^(lade|el)tilbud-/, '')]) || {}).docRead; if (cm && cm[id]) return cm[id]; }
   return null; }
-function paperTarget(lid){ lid = String(lid); return /^(skat|pension|ejendomsskat)-\d{4}$/.test(lid) || /^(lade|el|mobil)tilbud-/.test(lid) || !!(S.ins.lines || {})[lid] || insLines(B()).some(x => x.l.id === lid) || mortgageLines(remBudget()).some(x => x.l.id === lid); }
+function paperTarget(lid){ lid = String(lid); return /^(skat|pension|ejendomsskat)-\d{4}$/.test(lid) || /^(lade|el|mobil)tilbud-/.test(lid) || !!(S.ins.lines || {})[lid] || insLines(B()).some(x => x.l.id === lid) || Object.values((S.papers || {}).wish || {}).some(w => w && w.lid === lid) || allLines(remBudget(), l => /^(fjern)?varme\b|^vand\b/i.test(l.name.trim())).some(x => x.l.id === lid) || (carLoanLine(remBudget()) || {}).id === lid || mortgageLines(remBudget()).some(x => x.l.id === lid); }
 function docReadTag(lid, d){
   if (!paperTarget(lid)) return '';
   const rd = docRead(lid, d); if (rd) return ` · <span class="st-good">✓ læst af Claude${/^\d{4}-\d{2}-\d{2}$/.test(rd) ? ' ' + esc(dkDate(rd)) : ''}</span>`;
@@ -2257,7 +2257,7 @@ function reminderItems(b){
   try { Object.entries((S.tips || {}).items || {}).forEach(([id, x]) => { if (!x || x.hidden || !x.due || /droppet|gennemfoert/.test((S.sv.items['tip:' + id] || {}).status || '')) return; const t = todayStr(); if (t <= x.due && addMonthsStr(t, 1) >= x.due) items.push([String(x.icon || '💡').slice(0, 4), `${x.dueText || x.title} – senest ${dkDate(x.due)}`, 'href', x.dueHref || '#besparelser', 'opt']); }); } catch (e){}
   try { taxReminders().forEach(x => items.push(x)); } catch (e){}
   try { const ls = loanState(); if (ls.miss.length && !ls.ck.date) items.push(['🏡', 'Udfyld realkreditlånets type, rente og restgæld (eller upload årsoversigten), så Claude kan tjekke omlægning', 'href', '#besparelser/loanCard', 'opt']); ioEnds().forEach(x => { if (todayStr() >= x.from && todayStr() <= x.til) items.push(['🏦', `Lav en ny aftale med banken om realkreditlånet${x.parts ? ' (' + x.parts + ')' : ''} – afdragsfriheden udløber ${dkDate(x.til)}`, 'href', '#besparelser/loanCard']); }); try { const bb = bankBrief(); if (bb.due) items.push(['🤝', `Book et møde med banken – oplægget er klar (${bb.why.join(', ')})`, 'href', '#besparelser/bankCard', 'opt']); } catch (e){} if (ls.act) items.push(['🏠', `Claude foreslår at undersøge en omlægning af realkreditlånet – se Realkredit-tjek`, 'href', '#besparelser/loanCard', 'opt']); } catch (e){}
-  try { const pd = papersDue().filter(r => !r.noRem), grp = {}; pd.filter(r => r.k !== 'pol').forEach(r => items.push([r.low ? '📄' : '📑', r.rem, 'act', 'goPapers']));
+  try { const pd = papersDue().filter(r => !r.noRem), grp = {}; { const ws = pd.filter(r => r.k === 'wish'); if (ws.length) items.push(['📎', `Claude mangler ${ws.length === 1 ? 'et dokument' : ws.length + ' dokumenter'}: ${ws.map(r => r.name + (r.both && r.docs.length && r.miss.length ? ` (mangler ${r.miss.join(' og ')})` : '')).join(' · ')}`, 'act', 'goPapers']); } pd.filter(r => r.k !== 'pol' && r.k !== 'wish').forEach(r => items.push([r.low ? '📄' : '📑', r.rem, 'act', 'goPapers']));
     pd.filter(r => r.k === 'pol').forEach(r => { const k = r.prov + r.ren + r.need.join(); (grp[k] = grp[k] || {r, names: []}).names.push(r.name); });
     Object.values(grp).forEach(({r, names}) => items.push(['📄', `Forsikring: hent ny ${r.need.map(insDocName).join(' og ')}${r.prov ? ' hos ' + r.prov : ''} og upload for ${names.join(', ')} (fornyes ${r.ren})`, 'act', 'goPapers'])); } catch (e){}
   try { const n = new Date(), Y = n.getFullYear(); if (n >= new Date(Y, 0, 15) && n <= new Date(Y, 2, 31, 23, 59) && !wealthSnaps().some(x => x.date >= Y + '-01-01')) items.push(['📈', `Lav årets formuestatus for ${Y} – restgæld og saldoer pr. 1. januar`, 'act', 'goWealth', 'opt']); } catch (e){}
@@ -2872,6 +2872,9 @@ function habitCard(){
     ${moved ? `<div class="banner warn">Jeres vaner har flyttet sig: ${[Math.abs(d) >= 10 ? `andelen ude er ${d > 0 ? 'steget' : 'faldet'} ${Math.abs(d)} procentpoint` : '', lv != null && Math.abs(lv) >= 20 ? `I lader ${Math.abs(lv)} % ${lv > 0 ? 'mere' : 'mindre'} end sidste år` : ''].filter(Boolean).join(', og ')}. Sammenligningerne nedenfor er rettet til.</div>` : ''}
     <p class="muted" style="font-size:13px;margin:8px 0 0">Sammenligningerne regner nu med <b>${pc(h.now)} ude</b>${h.f !== 1 ? ` og ${Math.abs(Math.round((h.f - 1) * 100))} % ${h.f < 1 ? 'mindre' : 'mere'} opladning end sidste år` : ''} – halvvejs mellem året og de seneste 3 måneder. Det retter sig selv, hver gang en ny opgørelse hentes. Hos ${esc(P.provider)} betyder ude eller hjemme ikke noget for prisen, men hos de andre er det afgørende.</p></div>`;
 }
+/* Forventet elpris for det kommende år (settings/charging.outlook, hentes hver måned af en planlagt opgave): raw = forventet spotpris i Vestdanmark, øre/kWh uden moms.
+   follow = jeres egen pris i forhold til gennemsnittet (under 1, fordi en stor del bruges om natten). */
+function elOutlook(){ const o = (S.chg || {}).outlook; if (!o || !(+o.raw > 0) || !o.date || (Date.now() - new Date(o.date)) / 864e5 > 120) return null; return {raw: +o.raw, ore: +o.raw * 1.25 * (+o.follow > 0 ? +o.follow : .9), date: o.date, src: o.src || ''}; }
 function chgProfile(habit = true){
   const ms = (S.chg || {}).months || {}, lr = {}; chgRows().forEach(r => { lr[r.k] = r; });
   const er = elRows().filter(e => e.price && lr[e.k]); if (er.length < 3) return null;
@@ -2885,8 +2888,9 @@ function chgProfile(habit = true){
   const m = by.map(a => a.length ? {home: wavg(a, e => lr[e.k].home), pub: wavg(a, e => lr[e.k].pub), house: avg(a, e => e.house), price: avg(a, e => e.price), n: a.length} : Object.assign({n: 0}, all));
   const H = habit ? chgHabit() : null;
   if (H) m.forEach((x, i) => { if (H.last.some(k => +k.slice(5) - 1 === i)) return; const t = (x.home + x.pub) * H.f, q = x.home + x.pub ? x.pub / (x.home + x.pub) : 0, s = H.s12 > 0 ? Math.min(.95, q * H.now / H.s12) : q; x.pub = t * s; x.home = t - x.pub; });
+  const hist = avg(m, x => x.price), O = habit ? elOutlook() : null, lift = O ? Math.min(2, Math.max(.5, O.ore / hist)) : 1; if (O) m.forEach(x => { x.price *= lift; });
   const last = ms[er[er.length - 1].k] || {};
-  return {m, c0, c1, M: tillModel(), sub: +last.sub || 849, elSub: +last.elSub || 59, nData: er.length};
+  return {m, O, hist, lift, c0, c1, M: tillModel(), sub: +last.sub || 849, elSub: +last.elSub || 59, nData: er.length};
 }
 function estMonth(pf, k, pf2 = 1){ // pf2: elprisen i forhold til gennemsnittet
   const x0 = pf.m[+k.slice(5) - 1], x = Object.assign({}, x0, {price: x0.price * pf2}), pKr = x.price / 100, total = x.home + x.pub, hp = Math.max(0.3, pf.c0 + pf.c1 * pKr), till = tillRate(pf.M, pKr) * total;
@@ -2913,7 +2917,7 @@ function chgFc(){
 }
 function fcNote(fc){
   const M = fc.pf.M;
-  return `<p class="muted" style="font-size:12.5px;margin:8px 0 0">📈 <b>Helårsestimat ${esc(fcLabel(fc.nm))}:</b> elpris pr. måned er gennemsnittet af samme måned i jeres tal (${fc.pf.nData} måneder), og opladningen følger jeres lademønster nu. ${M ? `Energitillægget er estimeret statistisk til ca. <b>${kr(fc.till)}</b> – ca. ${String(Math.round(M.a * 100) / 100).replace('.', ',')} kr pr. kWh for hver krone, elprisen ligger over ${String(M.b.toFixed(2)).replace('.', ',')} kr/kWh (ud fra ${M.n} måneder).` : 'Der er endnu for få måneder med energitillæg til at estimere det – det regnes som 0.'}</p>`;
+  return `<p class="muted" style="font-size:12.5px;margin:8px 0 0">📈 <b>Helårsestimat ${esc(fcLabel(fc.nm))}:</b> ${fc.pf.O ? `elprisen følger markedets forventning: ca. <b>${(fc.pf.O.ore / 100).toFixed(2).replace('.', ',')} kr/kWh</b> for strømmen i snit mod ${(fc.pf.hist / 100).toFixed(2).replace('.', ',')} i jeres historik (hentet ${esc(dkDate(fc.pf.O.date))}), fordelt på måneder som i jeres tal. Hjemmeladning regnes til ca. <b>${(fc.rows.reduce((a, r) => a + r.home * r.hp, 0) / fc.rows.reduce((a, r) => a + r.home, 0)).toFixed(2).replace('.', ',')} kr/kWh</b> i alt med tarif og moms – jeres egen natpris fra elregningerne` : `elpris pr. måned er gennemsnittet af samme måned i jeres tal (${fc.pf.nData} måneder)`}, og opladningen følger jeres lademønster nu. ${M ? `Energitillægget er estimeret statistisk til ca. <b>${kr(fc.till)}</b> – ca. ${String(Math.round(M.a * 100) / 100).replace('.', ',')} kr pr. kWh for hver krone, elprisen ligger over ${String(M.b.toFixed(2)).replace('.', ',')} kr/kWh (ud fra ${M.n} måneder).` : 'Der er endnu for få måneder med energitillæg til at estimere det – det regnes som 0.'}</p>`;
 }
 /* ---------- EGEN LADEBOKS UDEN ABONNEMENT ----------
    Hvad havde opladningen kostet, hvis I ejede ladeboksen og intet abonnement havde? Hjemme: jeres faktiske elpris
@@ -3108,7 +3112,7 @@ function simCard(){
     <div class="row2"><label class="field">Ladeaftale<select class="inp" data-sim="L">${x.Ls.map(L => opt(L.id, L.name + (L.cur ? ' (nu)' : ''), L.id === x.L.id)).join('')}</select></label>
     <label class="field">Elselskab<select class="inp" data-sim="E"${nd ? ' disabled' : ''}>${nd ? opt(x.E.id, x.E.name, true) : [{id: 'cur', name: P.elProvider + ' (nu)'}].concat(provList('el')).map(E => opt(E.id, E.name, E.id === x.E.id)).join('')}</select>${nd ? `<small class="muted">ladeaftalen kræver ${esc(x.L.needsEl)}</small>` : ''}</label></div>
     <div class="row2" style="margin-top:10px">${num('km', 'Kørsel i elbilen (km/år)', fmt(x.km), x.base.kmKnown ? `jeres forbrug svarer til ${fmt(per)} kWh pr. 100 km` : 'skøn ud fra 20 kWh pr. 100 km')}${num('share', 'Opladet ude (%)', Math.round(x.share * 100), `nu ca. ${Math.round(x.base.share * 100)} %`)}</div>
-    <div class="row2" style="margin-top:10px"><label class="field">Elpris<select class="inp" data-sim="price">${[[.8, '20 % lavere'], [1, 'Som gennemsnittet'], [1.25, '25 % højere'], [1.5, '50 % højere'], [2, 'Dobbelt']].map(([v, t]) => opt(v, `${t} (${(avgP * v).toFixed(2).replace('.', ',')} kr/kWh)`, v === x.pf2)).join('')}</select></label>
+    <div class="row2" style="margin-top:10px"><label class="field">Elpris<select class="inp" data-sim="price">${[[.8, '20 % lavere'], [1, 'Som forventet'], [1.25, '25 % højere'], [1.5, '50 % højere'], [2, 'Dobbelt']].map(([v, t]) => opt(v, `${t} (${(avgP * v).toFixed(2).replace('.', ',')} kr/kWh)`, v === x.pf2)).join('')}</select></label>
     <label class="field">Skift fra<select class="inp" data-sim="from">${MONL.map((m, i) => opt(i, m + ' ' + b.year, i === x.from)).join('')}</select></label></div>
     <div class="row2" style="margin-top:10px">${num('leave', 'Nedtagning af nuværende boks (kr)', fmt(leave(x.s)), 'ca. 2.000–3.300 kr hos Clever')}<div class="field" style="justify-content:flex-end"><button class="btn small ghost" data-act="simReset">Nulstil til jeres tal</button></div></div>
     <div id="simOut" style="margin-top:14px">${simOut(x)}</div></div>`;
@@ -3191,6 +3195,13 @@ function papersFor(Y){
     const need = insMissing(l.id, rd), ren = '1. ' + MONL[+m.renewal - 1];
     add({k: 'pol', ic: '📄', lid: l.id, name: l.name, prov: m.provider || '', ren, need, why: `police + betalingsoversigt · fornyes ${ren}`, rem: `Upload ${need.map(insDocName).join(' og ')} for ${l.name} (fornyes ${ren})`, low: true, exp: new Date(rd - INS_LEAD * D), from: new Date(rd - INS_LEAD * D), to: new Date(+rd + 45 * D), docs: docsOf(l.id).filter(d => String(d.date || '') >= isoD(new Date(rd - INS_BACK * D)))}); }); } catch (e){}
   { const far = new Date(9999, 0, 1); add({k: 'vurd', ic: '🏠', lid: 'ejendomsvurdering', name: 'Ny ejendomsvurdering', why: 'Claude tjekker ejendomsskatten, om I skal klage, og klagefristen', exp: far, from: far, to: far, docs: docsOf('ejendomsvurdering'), noRem: true}); }
+  // Opgørelser, der viser de rigtige tal for lån og forbrug
+  const cl = carLoanLine(remBudget()), util = re => (allLines(remBudget(), (l, c) => c.type === 'expense' && !l.oneOff && sum(l.amounts) > 0 && re.test(l.name.trim()))[0] || {}).l;
+  if (cl) add({k: 'carl', ic: '🚗', lid: cl.id, name: `Årsoversigt ${Y - 1} for billånet`, why: 'restgæld og rente til skatten', rem: `Upload årsoversigten for ${Y - 1} for billånet (netbank eller e-Boks) – Claude læser restgæld og rente`, exp: new Date(Y, 0, 12), from: new Date(Y, 0, 15), to: new Date(Y, 3, 30, 23, 59), docs: since(cl.id, Y + '-01-01')});
+  [[util(/^(fjern)?varme\b/i), 'varme', '♨', 1, 10, 4], [util(/^vand\b/i), 'vand', '💧', 8, 1, 10]].forEach(([l, n, ic, m, d, e]) => { if (l) add({k: 'util', ic, lid: l.id, name: `Årsafregning for ${n} ${Y}`, why: 'nye acontobeløb og efterbetaling eller tilbagebetaling', rem: `Upload årsafregningen for ${n} (e-Boks) – Claude tjekker acontobeløbene i budgettet`, exp: new Date(Y, m, d), from: new Date(Y, m, d), to: new Date(Y, e + 1, 0, 23, 59), docs: since(l.id, isoD(new Date(Y, m, d - 31)))}); });
+  // Ønsker fra Claude (settings/papers.wish): enkelte dokumenter, der mangler for at kunne regne rigtigt
+  Object.entries((S.papers || {}).wish || {}).forEach(([id, w]) => { if (!w || w.off || !w.lid || !w.name || !/^\d{4}-\d{2}-\d{2}$/.test(w.from || '') || +w.from.slice(0, 4) !== Y) return; const from = new Date(w.from + 'T00:00:00');
+    add({k: 'wish', wid: id, ic: w.ic || '📎', lid: w.lid, name: w.name, both: !!w.both, why: w.why || '', rem: w.name, exp: from, from, to: w.to ? new Date(w.to + 'T23:59:00') : new Date(Y, 11, 31, 23, 59), docs: since(w.lid, w.since || w.from)}); });
   return rows.sort((a, b) => a.exp - b.exp);
 }
 const READ_HM = [19, 33]; // Claude tjekker for nye dokumenter hver aften kl. 19.33
@@ -3215,14 +3226,14 @@ function paperStatus(r){
 function paperRow(r){
   const pt = r.k === 'prop' ? ((S.papers || {}).propTax || {})[r.lid.slice(-4)] : null;
   const det = pt && (pt.note || pt.total) ? `<div style="font-size:12.5px;margin-top:2px">${pt.total ? '<b>' + kr(+pt.total) + '/år</b> ' : ''}${esc(pt.note || '')}</div>` : r.k === 'pens' && r.read && (S.papers || {}).pension ? '<div style="font-size:12.5px;margin-top:2px">Se Forsikringer → Pension og dækninger</div>' : r.k === 'vurd' && vurdInfo() ? vurdDet(vurdInfo()) : '';
-  const up = S.assets && r.need ? (r.due && r.need.length ? `<span style="display:flex;gap:6px;flex-wrap:wrap">${r.need.map(k => upBtn(r.lid, '', true, 'Upload ' + insDocName(k), k)).join('')}</span>` : '') : S.assets && r.k === 'vurd' ? upBtn(r.lid, '', false, 'Upload') : S.assets && !r.present && (r.due || /loan|prop|pens/.test(r.k) || r.both && r.docs.length) ? (r.both ? `<span style="display:flex;gap:6px;flex-wrap:wrap">${r.miss.map(p => upBtn(r.lid, p, r.due, 'Upload ' + p)).join('')}</span>` : upBtn(r.lid, '', r.due, 'Upload')) : '';
-  return `<div class="paprow" id="pap-${esc(r.lid)}"><span aria-hidden="true">${r.ic}</span><span class="pn"><b>${esc(r.name)}</b>${r.both ? ' <span class="badge" title="I har hver jeres – upload én for hver">👥 for jer begge</span>' : ''}<span class="muted" style="font-size:12.5px"> · ${esc(r.why)}${r.docs.length ? ' · ' + r.docs.length + ' fil' + (r.docs.length > 1 ? 'er' : '') : ''}</span>${det}</span><span class="ps">${paperStatus(r)}</span>${up}</div>`;
+  const up = S.assets && r.need ? (r.due && r.need.length ? `<span style="display:flex;gap:6px;flex-wrap:wrap">${r.need.map(k => upBtn(r.lid, '', true, 'Upload ' + insDocName(k), k)).join('')}</span>` : '') : S.assets && r.k === 'vurd' ? upBtn(r.lid, '', false, 'Upload') : S.assets && !r.present && (r.due || /loan|prop|pens|carl|util/.test(r.k) || r.both && r.docs.length) ? (r.both ? `<span style="display:flex;gap:6px;flex-wrap:wrap">${r.miss.map(p => upBtn(r.lid, p, r.due, 'Upload ' + p)).join('')}</span>` : upBtn(r.lid, '', r.due, 'Upload')) : '';
+  return `<div class="paprow" id="pap-${esc(r.wid ? 'w-' + r.wid : r.lid)}"><span aria-hidden="true">${r.ic}</span><span class="pn"><b>${esc(r.name)}</b>${r.both ? ' <span class="badge" title="I har hver jeres – upload én for hver">👥 for jer begge</span>' : ''}<span class="muted" style="font-size:12.5px"> · ${esc(r.why)}${r.docs.length ? ' · ' + r.docs.length + ' fil' + (r.docs.length > 1 ? 'er' : '') : ''}</span>${det}</span><span class="ps">${paperStatus(r)}</span>${up}</div>`;
 }
 function papersCard(){
   const Y = new Date().getFullYear(), rows = papersFor(Y), main = rows.filter(r => r.k !== 'pol'), pol = rows.filter(r => r.k === 'pol');
   const due = papersDue(), unread = rows.filter(r => r.unread).length, polDue = pol.filter(r => r.due).length;
   return `<div class="card" id="paperCard" ${!due.length && !unread && !readReq() ? 'data-done="1"' : ''}><h2>Dokumenter ${Y} ${unread && !due.length ? `<span class="badge stb">⏳ ${unread} venter på Claude</span>` : stBadge(due.length, 'skal uploades', 'Alt på plads')}</h2>
-    <p class="muted" style="margin:0 0 6px;font-size:13px">Papirer, der kommer hvert år. Upload dem her, så læser Claude dem og lægger tallene de rigtige steder (skat, realkredit, forsikringer) – I godkender ændringer i budgettet.</p>
+    <p class="muted" style="margin:0 0 6px;font-size:13px">Papirer, der kommer hvert år, og dokumenter, Claude mangler lige nu. I får besked på huskelisten, når det er tid. Upload dem her, så læser Claude dem og lægger tallene de rigtige steder (skat, realkredit, forsikringer) – I godkender ændringer i budgettet.</p>
     ${main.map(paperRow).join('')}
     ${pol.length ? `<details class="fold" ${polDue ? 'open' : ''} style="margin-top:6px"><summary>Forsikringer ved fornyelse (${pol.length})${polDue ? ` <span class="badge warn">${polDue} skal uploades</span>` : ''}</summary>${pol.map(paperRow).join('')}</details>` : ''}
     ${!S.assets ? '<p class="muted" style="font-size:12.5px;margin:8px 0 0">Slå GitHub-synk til for at uploade, så Claude kan læse dokumenterne.</p>' : ''}
@@ -3575,7 +3586,7 @@ function wheelEvents(){
   try { const grp = {}; [Y, Y + 1].forEach(y => papersFor(y).filter(r => r.k === 'pol' && r.need.length).forEach(r => { const k = r.prov + (+r.from); (grp[k] = grp[k] || {r, names: []}).names.push(r.name); }));
     Object.values(grp).forEach(({r, names}) => add(r.from, '📄', `Upload police og betalingsoversigt: ${names.join(', ')}`, `${r.prov ? 'Hentes hos ' + r.prov + ' – ' : ''}fornyes ${r.ren}.`, 'pol' + r.prov + (+r.from), {href: '#oversigt/paperCard'})); } catch (e){}
   // Dokumenter
-  try { [Y, Y + 1].forEach(y => papersFor(y).filter(r => r.k !== 'pol' && r.k !== 'vurd').forEach(r => add(r.from, r.k === 'aars' || r.k === 'forsk' ? '🏛' : '📑', r.k === 'aars' ? `Årsopgørelsen for ${y - 1} er klar – tjek den` : r.k === 'forsk' ? `Forskudsopgørelsen for ${y + 1} er klar – tjek den` : `Upload: ${r.name}`, r.both ? 'For jer begge – ' + (r.why || '') : r.why, 'pap' + r.lid, {up: r.lid, miss: r.both ? r.miss : null, done: r.present}))); } catch (e){}
+  try { [Y, Y + 1].forEach(y => papersFor(y).filter(r => r.k !== 'pol' && r.k !== 'vurd').forEach(r => add(r.from, r.k === 'aars' || r.k === 'forsk' ? '🏛' : '📑', r.k === 'aars' ? `Årsopgørelsen for ${y - 1} er klar – tjek den` : r.k === 'forsk' ? `Forskudsopgørelsen for ${y + 1} er klar – tjek den` : `Upload: ${r.name}`, r.both ? 'For jer begge – ' + (r.why || '') : r.why, 'pap' + (r.wid || r.lid), {up: r.lid, miss: r.both ? r.miss : null, done: r.present}))); } catch (e){}
   // Skat
   [Y, Y + 1].forEach(y => add(new Date(y, 6, 1), '🏛', 'Sidste frist: betal restskat frivilligt uden procenttillæg', 'Kun hvis årsopgørelsen viser restskat. Betal på skat.dk.', 'rest' + y, {href: '#ideer/taxCard'}));
   // Syn
@@ -4225,18 +4236,34 @@ const loanKind = l => /realkredit|totalkredit|nykredit|realkredit danmark|dlr\b|
 const TAX_KIND = {realkredit: 'Realkredit', bank: 'Bank/pengeinstitut', andet: 'Andet'};
 function saveTax(fn){ const td = JSON.parse(JSON.stringify(taxData())); fn(td); S.hh = Object.assign({}, S.hh, {tax: td}); saveHH(); }
 const taxYearData = (td, Y) => (td.years[Y] = td.years[Y] || {});
-/* Kontrol af realkreditrenten: ydelsen i budgettet minus afdraget = renter og bidrag. Afdraget kendes fra årsoversigten og vokser med lånets rente. */
-function renteCheck(x, Y){ const ln = ((S.loans || {}).lines || {})[x.l.id], ps = ln && ln.parts; if (!Array.isArray(ps) || !ps.length || !ps.every(p => p.afdrag != null && isFinite(+p.afdrag))) return null;
-  const by = S.years[String(Y)], hit = by && findLineIn(by, x.l.id); if (!hit || x.rente == null || ps.some(p => p.afdragsfriTil && +String(p.afdragsfriTil).slice(0, 4) < Y)) return null;
-  const y0 = +String(ln.asOf || '').slice(0, 4) || Y - 1, afd = sum(ps.map(p => +p.afdrag * Math.pow(1 + (+p.kupon || 0) / 100, Math.max(0, Y - y0)))), exp = Math.round((sum(hit.l.amounts) - afd) / 100) * 100;
-  return exp > 0 && Math.abs(x.rente - exp) > Math.max(2000, exp * .03) ? {exp, diff: x.rente - exp} : null; }
+/* Forventede renter for et år, til forskudsopgørelsen. Realkredit: ydelsen i budgettet minus afdraget (kendes fra årsoversigten og vokser med lånets rente).
+   Banklån: restgælden regnet frem måned for måned med lånets rente og ydelse. Null, når der mangler oplysninger. */
+function expRente(l, Y){ const ln = ((S.loans || {}).lines || {})[l.id], by = S.years[String(Y)], hit = by && findLineIn(by, l.id); if (!ln || !hit || !sum(hit.l.amounts)) return null;
+  if (loanKind(l) === 'realkredit'){ const ps = ln.parts; if (!Array.isArray(ps) || !ps.length || !ps.every(p => p.afdrag != null && isFinite(+p.afdrag)) || ps.some(p => p.afdragsfriTil && +String(p.afdragsfriTil).slice(0, 4) < Y)) return null;
+    const y0 = +String(ln.asOf || '').slice(0, 4) || Y - 1, v = Math.round((sum(hit.l.amounts) - sum(ps.map(p => +p.afdrag * Math.pow(1 + (+p.kupon || 0) / 100, Math.max(0, Y - y0))))) / 100) * 100; return v > 0 ? v : null; }
+  const rm = l.name.match(/(\d+(?:[,.]\d+)?)\s*%/), rate = ln.kupon != null && ln.kupon !== '' ? +ln.kupon : rm ? parseFloat(rm[1].replace(',', '.')) : 0, nz = hit.l.amounts.map(Number).filter(v => v), pay = +ln.pay || sum(nz) / nz.length, d = String(ln.date || '').match(/^(\d{4})-(\d{2})/);
+  if (!(+ln.rest > 0) || !(rate > 0) || !d) return null; let P = +ln.rest, int = 0; const from = (Y - +d[1]) * 12 - (+d[2] - 1); if (from < 0 && from < -11) return null;
+  for (let m = Math.min(0, from); m < from + 12 && P > .5; m++){ const q = P * rate / 1200; if (m >= from) int += q; P = m < 0 ? P : P + q - pay; }
+  return int > 0 ? Math.round(int / 50) * 50 : null; }
+// Afviger det indtastede tydeligt fra det forventede?
+function renteCheck(x, Y){ const exp = x.est || x.rente == null ? null : expRente(x.l, Y); return exp && Math.abs(x.rente - exp) > Math.max(500, exp * .03) ? {exp, diff: x.rente - exp} : null; }
+// Forventede renter pr. person i de felter, der står på skat.dk
+function rentePersons(t){ const out = {}; t.ps.forEach(p => { out[p] = {}; }); let ok = true;
+  t.loans.forEach(x => { const v = expRente(x.l, t.Y); if (v == null){ ok = false; return; } const who = x.owner === 'begge' ? t.ps : [x.owner], k = x.kind === 'realkredit' ? 'Realkreditinstitutter' : x.kind === 'bank' ? 'Pengeinstitutter' : 'Andet'; who.forEach(p => { if (out[p]) out[p][k] = (out[p][k] || 0) + v / who.length; }); });
+  return {by: out, ok, any: Object.values(out).some(o => Object.keys(o).length)}; }
+const rentePersonsTxt = t => { const r = rentePersons(t); return Object.entries(r.by).filter(([, o]) => Object.keys(o).length).map(([p, o]) => `${p}: ${Object.entries(o).map(([k, v]) => `${k.toLowerCase()} ${kr(Math.round(v))}`).join(', ')}`).join(' · '); };
+function renteBox(t){ const r = rentePersons(t); if (!r.any) return ''; const keys = [...new Set(Object.values(r.by).flatMap(o => Object.keys(o)))], off = t.loans.filter(x => { const v = expRente(x.l, t.Y); return v != null && (x.est || x.rente == null || renteCheck(x, t.Y)); }), miss = t.loans.filter(x => expRente(x.l, t.Y) == null);
+  return `<div class="box" id="renteBox" style="margin:10px 0"><h4 style="margin:0 0 4px">Skriv disse renter på forskudsopgørelsen ${t.Y}</h4><div class="muted" style="font-size:12.5px;margin-bottom:6px">Forventede renter og bidrag uden afdrag. I retter hver jeres på skat.dk.</div>
+    <div class="tscroll"><table class="t" style="font-size:13px;width:100%"><thead><tr><th style="text-align:left">Renter af gæld til</th>${t.ps.map(p => `<th class="num">${esc(p)}</th>`).join('')}</tr></thead><tbody>${keys.map(k => `<tr><td>${k}</td>${t.ps.map(p => `<td class="num"><b>${r.by[p][k] ? kr(Math.round(r.by[p][k])) : '–'}</b></td>`).join('')}</tr>`).join('')}</tbody></table></div>
+    ${miss.length ? `<div class="muted" style="font-size:12.5px;margin-top:6px">Mangler: ${miss.map(x => esc(x.l.name)).join(', ')} – udfyld restgæld og rente under lånet, så regnes det også.</div>` : ''}
+    ${off.length ? `<div style="margin-top:8px"><button class="btn small" data-act="renteUse" data-y="${t.Y}">Rettet på skat.dk – brug tallene her</button></div>` : '<div class="st-good" style="font-size:13px;margin-top:6px">✓ Tallene her i appen passer</div>'}</div>`; }
 function taxCalc(Y){
   const td = taxData(), b = taxBudget(Y), ty = td.years[Y] || {}, py = td.years[Y - 1] || {}, P = taxP(), ps = taxPersons(b);
   const per = Object.fromEntries(ps.map(p => [p, {rk: 0, bank: 0, andet: 0, akasse: 0, union: 0, bef: 0, other: 0}]));
   const loans = taxLoans(b).map(({l, c}) => { const e = (ty.loans || {})[l.id] || {}, pe = (py.loans || {})[l.id] || {};
-    const rente = e.rente != null && e.rente !== '' ? +e.rente : pe.rente != null && pe.rente !== '' ? +pe.rente : null, kind = e.kind || pe.kind || loanKind(l), owner = e.owner || pe.owner || 'begge';
+    const ex = expRente(l, +Y), rente = e.rente != null && e.rente !== '' ? +e.rente : ex != null ? ex : pe.rente != null && pe.rente !== '' ? +pe.rente : null, kind = e.kind || pe.kind || loanKind(l), owner = e.owner || pe.owner || 'begge';
     if (rente != null){ const who = owner === 'begge' ? ps : [owner]; who.forEach(p => { if (per[p]) per[p][kind === 'realkredit' ? 'rk' : kind === 'bank' ? 'bank' : 'andet'] += rente / who.length; }); }
-    return {l, c, rente, kind, owner, est: !(e.rente != null && e.rente !== '') && rente != null, src: e.src || '', ydelse: sum(l.amounts)}; });
+    return {l, c, rente, kind, owner, est: !(e.rente != null && e.rente !== '') && rente != null, calc: ex != null, src: e.src || '', ydelse: sum(l.amounts)}; });
   allLines(b, (l, c) => c.type !== 'income' && sum(l.amounts) > 0).forEach(({l}) => { const p = personOf(l.name, ps);
     if (/a-kasse/i.test(l.name)){ if (p) per[p].akasse += sum(l.amounts); }
     else if (/\bdsr\b|fagforening|fagligt kontingent|\bhk\b|\b3f\b|\bida\b|djøf|\bfoa\b|\bblf\b|krifa/i.test(l.name)){ const who = p || personOf(S.hh.union || '', ps); if (who) per[who].union += sum(l.amounts); } });
@@ -4268,7 +4295,7 @@ function taxCard(Y){
       ${r('Fagligt kontingent', x.unionDed, x.union > x.unionDed ? `betalt ${kr(x.union)} – fradrag højst ${kr(P.unionCap)}` : 'indberettes normalt automatisk')}${r('A-kasse', x.akasse, 'indberettes normalt automatisk')}${r('Andre fradrag', x.other)}
       </tbody></table><div class="muted" style="font-size:12px;margin-top:4px">Skatteværdi ca. <b>${kr(x.save)}</b> om året</div></div>`; };
   const loanRow = x => `<div class="idea" style="padding:7px 0;display:grid;grid-template-columns:1fr auto auto;gap:4px 10px;align-items:center"><span style="min-width:0"><b>${esc(x.l.name)}</b><div class="muted" style="font-size:12px">ydelse ${kr(x.ydelse)}/år · ${TAX_KIND[x.kind]} · ${x.owner === 'begge' ? 'begge' : esc(x.owner)}</div></span>
-    <span class="num" style="white-space:nowrap;text-align:right">${x.rente == null ? '<span class="st-crit">rente mangler</span>' : '<b>' + kr(x.rente) + '/år</b>' + (x.est ? `<div class="muted" style="font-size:11.5px;font-weight:400">skøn ud fra ${Y - 1}</div>` : x.src ? `<div class="muted" style="font-size:11.5px;font-weight:400;max-width:140px;overflow:hidden;text-overflow:ellipsis">${esc(x.src)}</div>` : '')}</span>
+    <span class="num" style="white-space:nowrap;text-align:right">${x.rente == null ? '<span class="st-crit">rente mangler</span>' : '<b>' + kr(x.rente) + '/år</b>' + (x.est ? `<div class="muted" style="font-size:11.5px;font-weight:400">${x.calc ? 'beregnet – ikke bekræftet' : `skøn ud fra ${Y - 1}`}</div>` : x.src ? `<div class="muted" style="font-size:11.5px;font-weight:400;max-width:140px;overflow:hidden;text-overflow:ellipsis">${esc(x.src)}</div>` : '')}</span>
     <button class="btn small ${x.rente == null ? 'primary' : 'ghost'}" data-act="taxLoan" data-l="${x.l.id}" data-y="${Y}">${x.rente == null ? 'Skriv rente' : 'Ret'}</button>${(rc => rc ? `<div class="banner warn" style="grid-column:1/-1;margin:4px 0 0;font-size:13px">⚠ Ydelsen i budgettet minus afdrag giver ca. <b>${kr(rc.exp)}</b> i renter og bidrag for ${Y} – ${kr(Math.abs(rc.diff))} ${rc.diff > 0 ? `mindre end angivet. Er forskuddet for højt, kan det give en restskat på ca. ${kr(rc.diff * P.rentVal)}. Ret tallet her og på skat.dk` : 'mere end angivet, så I kan have fradrag til gode. Ret tallet her og på skat.dk'}.</div>` : '')(renteCheck(x, Y))}</div>`;
   const others = t.ty.other || [];
   return `<div class="card" id="taxCard"><h2 style="display:flex;gap:8px;align-items:center"><span style="flex:1">Forskudsopgørelse ${Y} ${stBadge(items.length - done, 'mangler', 'Alt tjekket')}</span><a class="btn small" href="https://skat.dk" target="_blank" rel="noopener">skat.dk ↗</a></h2>
@@ -4277,7 +4304,7 @@ function taxCard(Y){
     <h4 style="margin:12px 0 2px">Tal til skat.dk</h4><div class="muted" style="font-size:12.5px">Beløb pr. person med Skats betegnelser. Fælles lån er delt ligeligt – ret fordelingen under lånet.</div>
     ${t.ps.map(personTable).join('')}
     <h4 style="margin:12px 0 2px">Lån og renter</h4><div class="muted" style="font-size:12.5px">Renten står i lånets årsoversigt eller i netbanken – kun renten (og bidrag på realkredit) giver fradrag, ikke afdrag.</div>
-    ${t.loans.map(loanRow).join('') || '<p class="muted">Ingen lån med renter i budgettet.</p>'}
+    ${renteBox(t)}${t.loans.map(loanRow).join('') || '<p class="muted">Ingen lån med renter i budgettet.</p>'}
     ${(fr => fr.length ? `<div class="muted" style="font-size:12.5px;margin-top:4px">Rentefri – tæller ikke med: ${fr.map(({l}) => `${esc(l.name)} <button class="btn small ghost" data-act="taxFree" data-l="${l.id}" data-v="0">Fortryd</button>`).join(', ')}</div>` : '')(taxLoansAll(t.b).filter(({l}) => (t.td.noInterest || {})[l.id]))}
     <h4 style="margin:12px 0 2px">Kørsel til arbejde</h4>
     ${t.ty.commuteLater ? `<div class="muted" style="font-size:12.5px">Venter til årsopgørelsen for ${Y} – appen minder jer om det i marts ${Y + 1}. <button class="btn small ghost" data-act="taxLaterOff" data-y="${Y}">Udfyld nu i stedet</button></div>` : t.ps.map(p => { const cm = (t.ty.commute || {})[p]; return `<div class="idea" style="padding:7px 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:170px"><b>${esc(p)}</b><div class="muted" style="font-size:12px">${cm && +cm.km ? `${fmt(cm.km)} km hver vej · ${fmt(cm.days)} arbejdsdage` : 'Ikke udfyldt'}</div></span><span class="num">${money(t.per[p].bef)}</span><button class="btn small ghost" data-act="taxCommute" data-p="${esc(p)}" data-y="${Y}">${cm ? 'Ret' : 'Udfyld'}</button></div>`; }).join('')}
@@ -4354,12 +4381,12 @@ function taxModal(kind, Y, key){
 const P_txt = v => fmt(v);
 function taxReminders(){
   const out = [], n = new Date(), m = n.getMonth(), Y = taxYear(), t = taxCalc(Y), items = forskudItems(t), left = items.filter(i => !i.done).length;
-  if ((m >= 10 || m === 0) && left) out.push(['🏛', `Forskudsopgørelsen for ${Y} er åben – ${left} punkt${left > 1 ? 'er' : ''} mangler i Skat-tjekket`, 'href', '#ideer/taxCard']);
+  if ((m >= 10 || m === 0) && left) out.push(['🏛', `Forskudsopgørelsen for ${Y} er åben – ${left} punkt${left > 1 ? 'er' : ''} mangler i Skat-tjekket. Upload den også for jer begge`, 'href', '#ideer/taxCard']);
   if (m >= 2 && m <= 4){ const ty = (taxData().years[n.getFullYear() - 1] || {}); if (!(ty.check || {}).aars) out.push(['🏛', `Årsopgørelsen for ${n.getFullYear() - 1} er klar på skat.dk – tjek og upload jeres begges (I har hver jeres)`, 'href', '#ideer']);
     if (ty.otherLater && !(ty.other || []).length) out.push(['🏛', `Husk håndværker- og servicefradrag på årsopgørelsen for ${n.getFullYear() - 1} – I ventede med det til nu`, 'href', '#ideer']);
     if (ty.commuteLater && !Object.values(ty.commute || {}).some(c => +c.km)) out.push(['🏛', `Husk befordringsfradraget på årsopgørelsen for ${n.getFullYear() - 1} – I ventede med det til nu`, 'href', '#ideer']);
     const r = ty.result || {}; if (r.kind === 'rest' && +r.amount > 1000 && !((taxData().years[n.getFullYear()] || {}).check || {}).gemt) out.push(['🏛', `Restskat på ${kr(r.amount)} for ${n.getFullYear() - 1} – ret forskudsopgørelsen for ${n.getFullYear()}`, 'href', '#ideer']); }
-  try { t.loans.forEach(x => { const rc = renteCheck(x, Y); if (rc) out.push(['🏛', `Renten på ${x.l.name} for ${Y} ser ${rc.diff > 0 ? 'for høj' : 'for lav'} ud på forskuddet (${kr(x.rente)} mod ca. ${kr(rc.exp)})`, 'href', '#ideer/taxCard']); }); } catch (e){}
+  try { const txt = rentePersonsTxt(t); if (txt && (m >= 10 || m === 0 || t.loans.some(x => renteCheck(x, Y))) && t.loans.some(x => renteCheck(x, Y) || (x.est && x.calc))) out.push(['🏛', `Skriv renterne for ${Y} på forskudsopgørelsen (hver sin): ${txt}`, 'href', '#ideer/renteBox']); } catch (e){}
   return out;
 }
 function vIdeas(){
@@ -4697,6 +4724,7 @@ const ACTS = {
   taxLater(t){ const k = t.dataset.k; saveTax(td => { const ty = taxYearData(td, t.dataset.y); if (t.dataset.v === '1') ty[k] = true; else delete ty[k]; }); render(); },
   taxLaterOff(t){ saveTax(td => { delete taxYearData(td, t.dataset.y).commuteLater; }); render(); },
   taxOtherDel(t){ saveTax(td => { const ty = taxYearData(td, t.dataset.y); ty.other = (ty.other || []).filter((_, i) => i !== +t.dataset.i); }); render(); },
+  renteUse(t){ const Y = +t.dataset.y, c = taxCalc(Y); saveTax(td => { const ty = taxYearData(td, Y); ty.loans = Object.assign({}, ty.loans); c.loans.forEach(x => { const v = expRente(x.l, Y); if (v == null) return; ty.loans[x.l.id] = Object.assign({}, ty.loans[x.l.id], {rente: v, kind: x.kind, owner: x.owner, src: 'beregnet', date: todayStr()}); }); }); render(); toast('Renterne for ' + Y + ' er rettet her i appen'); },
   taxCheck(t){ const k = t.dataset.k, on = t.checked; saveTax(td => { const ty = taxYearData(td, t.dataset.y); ty.check = Object.assign({}, ty.check); if (on) ty.check[k] = todayStr(); else delete ty.check[k]; }); render(); },
   aarsSave(t){ const y = t.dataset.y, kd = $('#aaKind').value, a = parseNum($('#aaAmt').value || '0'); saveTax(td => { const ty = taxYearData(td, y); ty.result = kd ? {kind: kd, amount: Math.round(a || 0), date: todayStr()} : null; }); render(); toast('Resultat gemt ✓'); },
   trDone(t){ const k = t.dataset.y; S.hh = Object.assign({}, S.hh, {trDone: Object.assign({}, S.hh.trDone, {[k]: todayStr()})}); saveHH(); render(); toast('Markeret som rettet i banken ✓'); },

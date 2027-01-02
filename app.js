@@ -1593,8 +1593,8 @@ function recSummary(b, m){
       <label class="field">Saldo i banken ultimo ${MONL[m]}<input class="inp num" inputmode="decimal" data-bank="${m}" value="${bank == null ? '' : fmt(bank)}" placeholder="fx ${fmt(c.end[m])}"></label>
     </div>
     ${diff == null ? '<p class="muted" style="font-size:13px;margin:8px 0 0">Indtast saldoen fra netbanken for at tjekke, at alt stemmer.</p>' : diff === 0 ? '<p class="st-good" style="margin:8px 0 0">✓ Saldoen stemmer med banken.</p>' : recDiffHelp(b, m, diff, c)}
-    <p class="muted" style="font-size:13px;margin:10px 0 0">Årets forventede resultat efter afstemning: <b class="${c.res < -DEFICIT_LIMIT ? 'st-crit' : 'st-good'}">${(c.res >= 0 ? '+' : '') + kr(c.res)}</b> <span class="muted">(mål 0 · saldo ultimo december ${kr(c.endBal)})</span>${deficitAdvice(b) ? ` <button class="btn small primary" data-act="applyRaise" style="margin-left:6px">Regulér overførslerne</button>` : ''}</p>
-    ${adviceHtml(b)}
+    <p class="muted" style="font-size:13px;margin:10px 0 0">Årets forventede resultat efter afstemning: <b class="${c.res < -DEFICIT_LIMIT ? 'st-crit' : 'st-good'}">${(c.res >= 0 ? '+' : '') + kr(c.res)}</b> <span class="muted">(mål 0 · saldo ultimo december ${kr(c.endBal)})</span></p>
+    ${adviceHtml(b).replace('class="banner warn"', 'class="banner warn" style="margin:12px 0 0"')}
     <div class="toolbar" style="margin:14px 0 0">${done ? '<button class="btn" data-act="recOpen">Genåbn måned</button>' : `<button class="btn primary" data-act="recMark">✓ Markér ${MONL[m]} som afstemt</button>`}</div>`;
 }
 

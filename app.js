@@ -1628,7 +1628,7 @@ function bulkModal(cid, lid, opts = {}){
   openModal(`<h2>Ret flere måneder</h2><p class="muted" style="margin:0 0 12px">${esc(l.name)} · ${esc(cat.name)} · ${esc(S.year)}</p>
     <div class="row2"><label class="field">Hvad skal ske?<select class="inp" id="bmOp"><option value="set">Sæt beløbet til</option><option value="add">Læg til (+)</option><option value="sub">Træk fra (−)</option><option value="pct">Ændr med procent</option></select></label>
     <label class="field"><span id="bmLbl">Beløb (kr)</span><input class="inp num" id="bmVal" inputmode="decimal" placeholder="0"></label></div>
-    <h4 style="margin:14px 0 6px;font-size:13px">Måneder <span class="muted" style="font-weight:400">– tryk for at vælge. Nederst i hver boks ses det nye beløb.</span></h4>
+    <h4 style="margin:14px 0 6px;font-size:13px">Måneder <span class="muted" style="font-weight:400">– ${opts.fromRec ? `kun ${MONL[opts.from]} er valgt. Tryk på de andre måneder, beløbet også skal gælde for.` : 'tryk for at vælge.'} Øverst står budgettet nu, nederst i de valgte måneder det nye beløb, hvis I trykker Anvend.</span></h4>
     <div id="bmPick"></div>
     <p id="bmSum" class="muted" style="margin:6px 0 0"></p>
     <div class="acts"><span class="sp"></span><button class="btn" data-act="close">Annuller</button><button class="btn primary" data-act="bmGo">Anvend</button></div>`, sheet => {
@@ -4472,8 +4472,8 @@ const ACTS = {
     (async () => { const shared = Object.entries(S.docs.lines || {}).some(([k, arr]) => (arr || []).some((x, j) => x.id === d.id && !(k === lid && j === i))); if (!shared){ try { await S.assets.delete(d.id); } catch (e){} } S.docs.lines[lid].splice(i, 1); saveDocs(); refreshDocs(lid); toast('Dokumentet er slettet'); })(); },
   bulk(t){ bulkModal(t.dataset.c, t.dataset.l); },
   recBulk(t){ const b = B(), m = +t.dataset.m, l = findLine(t.dataset.c, t.dataset.l); if (!l) return;
-    const months = [m]; for (let k = m + 1; k < 12; k++) if (!isRec(b, k) && (+l.amounts[k] || 0) !== 0) months.push(k);
-    bulkModal(t.dataset.c, t.dataset.l, {months, op: 'set', value: +l.amounts[m] || 0, from: m}); },
+    // kun den aktuelle måned er valgt – man vælger selv de øvrige måneder, beløbet også skal gælde for
+    bulkModal(t.dataset.c, t.dataset.l, {months: [m], op: 'set', value: +l.amounts[m] || 0, from: m, fromRec: true}); },
   newPost(t){ const m = t.dataset.m != null ? +t.dataset.m : null; newPostModal({months: m != null ? [m] : [], cat: t.dataset.c, unbudgeted: m != null}); },
   totMode(t){ S.totMode = t.dataset.k; render(); },
   grMonth(t){ if (t.dataset.k){ S.grM = t.dataset.k; render(); } },

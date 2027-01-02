@@ -2057,7 +2057,7 @@ const BOTH_RE = /^(skat|pension)-\d{4}$/;
 function adults(){ const a = String(S.hh.names || '').split(/\s+og\s+|\s*&\s*|\s*,\s*/).map(x => x.trim().split(/\s+/)[0]).filter(Boolean); return a.length >= 2 ? a.slice(0, 2) : ['Person 1', 'Person 2']; }
 function whoCover(docs){ const A = adults(); let free = docs.filter(d => !d.who || !A.includes(d.who)).length; return A.map(p => docs.some(d => d.who === p) || (free > 0 && free-- > 0)); }
 function whoMissing(docs){ const c = whoCover(docs); return adults().filter((p, i) => !c[i]); }
-const upBtn = (lid, who, primary, txt, kind) => `<label class="btn small${primary ? ' primary' : ''}" style="margin-top:4px">📎 ${esc(txt || (who ? who : 'Vedhæft fil'))}<input type="file" class="sr" data-docup="${esc(lid)}"${who ? ` data-who="${esc(who)}"` : ''}${kind ? ` data-kind="${esc(kind)}"` : ''} accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.csv,.txt,.json,.md"></label>`;
+const upBtn = (lid, who, primary, txt, kind) => `<label class="btn small${primary ? ' primary' : ''}" style="margin-top:4px">📎 ${esc(txt || (who ? who : 'Vedhæft fil'))}<input type="file" class="sr" data-docup="${esc(lid)}"${who ? ` data-who="${esc(who)}"` : ''}${kind ? ` data-kind="${esc(kind)}"` : ''} accept="application/pdf,image/*,text/csv,text/plain,.pdf,.png,.jpg,.jpeg,.gif,.webp,.csv,.txt,.json,.md"></label>`;
 /* ---------- HVILKE DOKUMENTER SKAL BRUGES PÅ EN FORSIKRING ----------
    Ved hver fornyelse: ny police (pris og dækning) og betalingsoversigt (beløb måned for måned). Betingelser kun ved nye vilkår.
    insurance/meta.lines[id].plan = {period: 'ÅÅÅÅ-MM' (periodens første måned), per, first, date} skrives, når Claude har læst en betalingsoversigt. */
@@ -2102,11 +2102,12 @@ function docReadTag(lid, d){
 }
 const refreshDocs = lid => { const el = $('#docbox-' + lid); if (el) el.outerHTML = docsHtml(lid); };
 async function uploadDoc(lid, file, who, kind){
-  if (!S.assets) return; const ext = (file.name.split('.').pop() || '').toLowerCase(), type = DOC_TYPES[ext];
+  if (!S.assets) return; const ext = (file.name.split('.').pop() || '').toLowerCase(), type = DOC_TYPES[ext] || (Object.values(DOC_TYPES).includes(file.type) ? file.type : ''); // netbankens filer kan mangle endelsen
   if (!type){ toast('Filtypen understøttes ikke – brug PDF, billede, CSV eller tekst'); return; }
   toast('Uploader ' + file.name + '…');
   try { const r = await S.assets.upload(file, {type}); S.docs.lines = S.docs.lines || {}; (S.docs.lines[lid] = S.docs.lines[lid] || []).push({id: r.id, name: file.name, type: r.contentType || type, size: r.sizeBytes || file.size, date: new Date().toISOString().slice(0, 10), ...(who ? {who} : {}), ...(kind ? {kind} : {})}); saveDocs(); refreshDocs(lid); render(); toast('Dokumentet er gemt ✓'); }
-  catch (e){ toast(e && e.code === 'too_large' ? 'Filen er for stor (maks. 20 MB)' : e && e.code === 'quota_or_state' ? 'Der er ikke mere plads' : 'Kunne ikke gemme filen'); }
+  catch (e){ const c = e && e.code, why = c === 'too_large' ? 'Filen er for stor (maks. 20 MB).' : c === 'quota_or_state' ? 'Der er ikke mere plads.' : c === 'offline' ? 'Der er ikke forbindelse til nettet. Prøv igen om lidt.' : c === 'auth' ? 'Adgangen til GitHub er udløbet. Opret en ny nøgle, og indsæt den under synkronisering.' : c === 'denied' ? 'GitHub gav ikke lov til at gemme filen. Tjek, at nøglen må skrive i jeres private arkiv.' : c === 'unreadable' ? 'Filen kunne ikke læses. Gem den først på telefonen (fx i Filer/Overførsler), og vælg den derfra.' : `GitHub svarede med en fejl${e && e.status ? ' (' + e.status + ')' : ''}. Prøv igen om lidt.`;
+    openModal(`<h2>Filen blev ikke uploadet</h2><p style="margin:0 0 8px"><b>${esc(file.name)}</b></p><p style="margin:0">${esc(why)}</p><p class="muted" style="font-size:13px;margin:10px 0 0">Virker det stadig ikke, så send filen til Claude i chatten – så lægger Claude den ind.</p><div class="acts"><span class="sp"></span><button class="btn primary" data-act="close">OK</button></div>`); }
 }
 
 /* ---------- FORSIKRINGSGENNEMGANG ---------- */

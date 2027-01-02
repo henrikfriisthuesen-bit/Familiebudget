@@ -81,8 +81,14 @@
       const type = opts.type || blob.type || 'application/octet-stream';
       if (Sync.cfg){
         const path = 'dokumenter/' + rid + '-' + name;
-        const r = await fetch(Sync.urlFor(path), { method: 'PUT', headers: Object.assign({ 'Content-Type': 'application/json' }, Sync.headers()), body: JSON.stringify({ message: 'Dokument: ' + name, content: await blobToB64(blob), branch: Sync.cfg.branch }) });
-        if (!r.ok) throw { code: r.status === 422 ? 'too_large' : 'upstream_error' };
+        let body; try { body = JSON.stringify({ message: 'Dokument: ' + name, content: await blobToB64(blob), branch: Sync.cfg.branch }); } catch (e){ throw { code: 'unreadable' }; }
+        // 409 = en anden gemte i samme øjeblik (fx Claude eller den anden telefon): prøv igen
+        for (let n = 0; ; n++){
+          let r = null; try { r = await fetch(Sync.urlFor(path), { method: 'PUT', headers: Object.assign({ 'Content-Type': 'application/json' }, Sync.headers()), body }); } catch (e){ /* intet net */ }
+          if (r && r.ok) break; const st = r ? r.status : 0;
+          if (n < 3 && (st === 0 || st === 409 || st >= 500)){ await new Promise(z => setTimeout(z, 700 * (n + 1))); if (n && st === 0 && navigator.onLine === false) throw { code: 'offline' }; continue; }
+          throw { code: st === 413 || (st === 422 && blob.size > 2e7) ? 'too_large' : st === 401 ? 'auth' : st === 403 || st === 404 ? 'denied' : st === 0 ? 'offline' : 'upstream_error', status: st };
+        }
         Sync.soon = true; // gem dokumentlisten med det samme, så den når med, hvis appen lukkes lige efter
         return { id: 'gh:' + path, url: null, sizeBytes: blob.size, contentType: type };
       }
@@ -318,7 +324,7 @@
   document.addEventListener('click', e => { if (e.target.closest('[data-act="syncSetup"]')){ e.preventDefault(); openSetup(); } });
 
   /* ---------- ny version ---------- */
-  const APP_VERSION = 'familiebudget-v108';
+  const APP_VERSION = 'familiebudget-v109';
   window.FB_VERSION = APP_VERSION.replace('familiebudget-v', '');
   let verShown = false, verChecked = 0;
   async function checkVersion(){

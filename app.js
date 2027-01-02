@@ -969,7 +969,7 @@ function applyPrice(f){
   const Y = +f.year, from = Math.min(12, Math.max(1, +f.from || 1));
   const tryYear = (yy, fn) => { const bb = S.years[String(yy)]; if (!bb) return null; const hit = findLineIn(bb, f.lineId) || (f.lineName ? allLines(bb).find(x => norm(x.l.name) === norm(f.lineName)) : null); return hit ? fn(bb, hit) : null; };
   if (f.kind === 'months' && Array.isArray(f.vals)) // et beløb pr. måned (fx el efter sidste års forbrug)
-    return tryYear(Y, (bb, hit) => { let n = 0; for (let m = from - 1; m < 12; m++){ if (isRec(bb, m) || f.vals[m] == null) continue; const nv = whole(f.vals[m]); if ((+hit.l.amounts[m] || 0) !== nv){ hit.l.amounts[m] = nv; n++; } }
+    return tryYear(Y, (bb, hit) => { let n = 0; for (let m = from - 1; m < 12; m++){ if (isRec(bb, m) || f.vals[m] == null) continue; if (setPlan(bb, hit.l, m, whole(f.vals[m]))) n++; }
       saveYear(String(Y)); return n ? `${hit.l.name}: nye månedsbeløb i ${Y} (${n} mdr.)` : `${hit.l.name}: passede allerede`; });
   if (S.years[String(Y)]){ const r = tryYear(Y, () => true); if (r) return applyAmt(f, Y, from, tryYear); } // året findes: ret det direkte
   const nextRes = tryYear(Y - 1, (bb, hit) => { hit.l.next = f.kind === 'pct' ? {year: Y, kind: 'pct', val: +f.val, from} : {year: Y, kind: 'amt', val: +f.val, from}; saveYear(String(Y - 1)); return `${hit.l.name}: ${knownLabel(hit.l.next).replace('Kendt ændring: ', '')} i ${Y}`; });
@@ -978,14 +978,17 @@ function applyPrice(f){
 }
 function applyAmt(f, Y, from, tryYear){
   return tryYear(Y, (bb, hit) => { const sc = detectSchedule(hit.l.amounts); let n = 0;
-    for (let m = from - 1; m < 12; m++){ if (isRec(bb, m)) continue; if (sc.f === 1 || +hit.l.amounts[m]){ const old = +hit.l.amounts[m] || 0, nv = f.kind === 'pct' ? Math.round((old || sc.amt) * (1 + f.val / 100)) : +f.val; if (old !== nv){ hit.l.amounts[m] = nv; n++; } } }
+    for (let m = from - 1; m < 12; m++){ if (isRec(bb, m)) continue; if (sc.f === 1 || planOf(hit.l, m)){ const old = planOf(hit.l, m), nv = f.kind === 'pct' ? Math.round((old || sc.amt) * (1 + f.val / 100)) : +f.val; if (setPlan(bb, hit.l, m, nv)) n++; } }
     saveYear(String(Y)); return n ? `${hit.l.name}: ${f.kind === 'pct' ? '+' + f.val + ' %' : fmt(f.val) + ' kr'} fra ${MONL[from - 1]} ${Y} (${n} mdr.)` : `${hit.l.name}: passede allerede`; });
 }
 const openFinds = () => Object.entries((S.finds || {}).items || {}).filter(([, f]) => !f.status || f.status === 'ny');
+/* er posten rettet, siden forslaget blev lavet? Så skal det kunne ses, før man godkender */
+function findNow(f){ const bb = S.years[String(f.year)], hit = bb && (findLineIn(bb, f.lineId) || allLines(bb).find(x => f.lineName && norm(x.l.name) === norm(f.lineName))); if (!hit || f.kind !== 'amt' || !+f.old) return '';
+  const from = Math.min(12, Math.max(1, +f.from || 1)) - 1, v = hit.l.amounts.map((_, m) => planOf(hit.l, m)).slice(from).find(x => x); return v && Math.abs(v - f.old) > 1 && Math.abs(v - f.val) > 1 ? v : ''; }
 function findsModal(){
   const list = openFinds(); if (!list.length){ toast('Ingen nye prisændringer'); return; }
   openModal(`<h2>Forslag til budgettet</h2><p class="muted" style="margin:0 0 10px">Claude har fundet disse i jeres mails, bankens betalinger eller ved gennemgang af budgettet. Intet ændres, før I godkender. Godkendte ændringer lægges ind i budgettet${S.years[String(new Date().getFullYear() + 1)] ? '' : ' og bruges, når næste års budget laves'}.</p>
-    ${list.map(([id, f]) => `<div class="idea" style="padding:10px 0;display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap"><div style="flex:1;min-width:240px"><b>${esc(f.lineName || f.lineId)}</b>: ${f.kind === 'months' ? `${f.vals.map((v, i) => `${MON[i]} ${fmt(v)}`).join(' · ')} kr` : f.kind === 'pct' ? '+' + String(f.val).replace('.', ',') + ' %' : fmt(f.val) + ' kr pr. betaling'}${f.kind === 'months' ? ` i ${f.year}` : ` fra ${MONL[(+f.from || 1) - 1]} ${f.year}`}${f.old ? ` <span class="muted">(før ${fmt(f.old)} kr)</span>` : ''}
+    ${list.map(([id, f]) => `<div class="idea" style="padding:10px 0;display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap"><div style="flex:1;min-width:240px"><b>${esc(f.lineName || f.lineId)}</b>: ${f.kind === 'months' ? `${f.vals.map((v, i) => `${MON[i]} ${fmt(v)}`).join(' · ')} kr` : f.kind === 'pct' ? '+' + String(f.val).replace('.', ',') + ' %' : fmt(f.val) + ' kr pr. betaling'}${f.kind === 'months' ? ` i ${f.year}` : ` fra ${MONL[(+f.from || 1) - 1]} ${f.year}`}${f.old ? ` <span class="muted">(før ${fmt(f.old)} kr)</span>` : ''}${findNow(f) ? `<div class="st-warn" style="font-size:12.5px">⚠ Beløbet er ændret siden: der står ${fmt(findNow(f))} kr nu</div>` : ''}
       <div class="muted" style="font-size:12.5px">${esc(f.source || '')}${f.date ? ' · ' + esc(f.date) : ''}${f.note ? ' · ' + esc(f.note) : ''}</div></div>
       <span style="display:flex;gap:6px"><button class="btn small primary" data-act="fdOk" data-id="${esc(id)}">Godkend</button><button class="btn small ghost" data-act="fdNo" data-id="${esc(id)}">Ignorér</button></span></div>`).join('')}
     <div class="acts"><span class="sp"></span><button class="btn" data-act="close">Luk</button><button class="btn primary" data-act="fdAll">Godkend alle</button></div>`, () => {
@@ -1026,7 +1029,7 @@ function codeModal(){
 function applyPendingNext(){
   const a = S.chg && S.chg.applyNext; if (!a || !S.years[a.year]) return;
   const hit = findLineIn(S.years[a.year], a.id) || allLines(S.years[a.year], l => /clever/i.test(l.name)).map(x => ({l: x.l}))[0];
-  if (hit){ hit.l.next = Object.assign({}, a.next); saveYear(a.year); toast(`${hit.l.name}: ${fmt(a.next.val)} kr/md i ${a.next.year} er noteret`); }
+  if (hit && !hit.l.next){ hit.l.next = Object.assign({}, a.next); saveYear(a.year); toast(`${hit.l.name}: ${fmt(a.next.val)} kr/md i ${a.next.year} er noteret`); }
   S.chg = Object.assign({}, S.chg); delete S.chg.applyNext; saveChg(); softRender();
 }
 function migrateKnown(){
@@ -1240,20 +1243,21 @@ function cleanupModal(){
 
 /* ---------- ÅRSOPGØRELSE ---------- */
 function reportYear(){ const now = new Date(); const py = String(now.getFullYear() - 1); return now.getMonth() <= 1 && S.years[py] ? py : S.year; }
+const top5 = a => { const t = x => `<table class="t"><tbody>${x.join('')}</tbody></table>`; return a.length <= 6 ? t(a) : t(a.slice(0, 5)) + `<details class="fold"><summary>Vis ${a.length - 5} mere</summary>${t(a.slice(5))}</details>`; };
 function yearReport(y){
   y = String(y || S.year); const b = S.years[y]; if (!b) return; const c = calc(b), prev = S.years[String(+y - 1)], rc = recCount(b), done = rc === 12;
   const planSum = l => sum(l.amounts.map((v, m) => l.plan && l.plan[m] != null ? +l.plan[m] : +v || 0));
   const devs = allLines(b).map(({l, c: cat}) => { const d = sum(l.amounts) - planSum(l); return {l, cat, d: cat.type === 'income' ? -d : d}; }).filter(x => Math.abs(x.d) >= 50).sort((a, b2) => b2.d - a.d);
   const saved = allLines(b, (l, cat) => cat.type === 'savings').reduce((a, {l}) => a + sum(l.amounts), 0);
-  const yoy = prev ? allLines(b, (l, cat) => cat.type !== 'income').map(({l, c: cat}) => { const pl = findLineIn(prev, l.id); return {l, cat, a: pl ? sum(pl.l.amounts) : 0, n: sum(l.amounts)}; }).filter(x => x.a && x.n - x.a >= 200 && !riseOk(x.l)).sort((a, b2) => (b2.n - b2.a) - (a.n - a.a)).slice(0, 5) : [];
+  const yoy = prev ? allLines(b, (l, cat) => cat.type !== 'income').map(({l, c: cat}) => { const pl = findLineIn(prev, l.id); return {l, cat, a: pl ? sum(pl.l.amounts) : 0, n: sum(l.amounts)}; }).filter(x => x.a && x.n - x.a >= 200 && !riseOk(x.l)).sort((a, b2) => (b2.n - b2.a) - (a.n - a.a)) : [];
   const goals = allLines(b, (l, cat) => cat.type === 'savings').map(({l}) => ({l, g: (S.goals.items || {})[l.id]})).filter(x => x.g && x.g.target);
   const dev = recDevResult(b), ended = allLines(b, l => l.ends || (l.endDate && ymParse(l.endDate).y === +y)).map(x => x.l.name);
   const li = (x, neg) => `<tr><td>${esc(x.l.name)} <span class="muted" style="font-size:12px">· ${esc(x.cat.name)}</span></td><td class="num ${neg ? 'st-good' : 'st-crit'}">${x.d > 0 ? '+' : ''}${fmt(x.d)}</td></tr>`;
   openModal(`<h2>Årsopgørelse ${esc(y)}${done ? '' : ' <span class="badge warn">foreløbig</span>'}</h2><p class="muted" style="margin:0 0 12px">${done ? 'Alle 12 måneder er afstemt.' : rc + ' af 12 måneder er afstemt – resten er budgettal.'}</p>
     <div class="tiles t4">${tile('Årets resultat', `<span class="${c.res < -DEFICIT_LIMIT ? 'st-crit' : 'st-good'}">${c.res >= 0 ? '+' : ''}${kr(c.res)}</span>`, 'mål 0 kr')}${tile('I forhold til budget', `${dev >= 0 ? '+' : ''}${kr(dev)}`, dev >= 0 ? 'bedre end planlagt' : 'dårligere end planlagt')}${tile('Sat til side', kr(saved), 'til opsparing')}${tile('Saldo ultimo december', `<span class="${c.endBal < 0 ? 'st-crit' : 'st-good'}">${kr(c.endBal)}</span>`, 'startsaldo ' + kr(startOf(b)))}</div>
-    ${devs.filter(x => x.d > 0).length ? `<h4 style="margin:14px 0 4px">Over budget</h4><table class="t"><tbody>${devs.filter(x => x.d > 0).slice(0, 5).map(x => li(x)).join('')}</tbody></table>` : ''}
-    ${devs.filter(x => x.d < 0).length ? `<h4 style="margin:14px 0 4px">Under budget</h4><table class="t"><tbody>${devs.filter(x => x.d < 0).reverse().slice(0, 5).map(x => li(x, true)).join('')}</tbody></table>` : ''}
-    ${yoy.length ? `<h4 style="margin:14px 0 4px">Steget mest siden ${+y - 1}</h4><table class="t"><tbody>${yoy.map(x => `<tr><td>${esc(x.l.name)}</td><td class="num muted">${fmt(x.a)}</td><td class="num">${fmt(x.n)}</td><td class="num st-crit">+${fmt(x.n - x.a)}</td></tr>`).join('')}</tbody></table>` : ''}
+    ${devs.filter(x => x.d > 0).length ? `<h4 style="margin:14px 0 4px">Over budget</h4>${top5(devs.filter(x => x.d > 0).map(x => li(x)))}` : ''}
+    ${devs.filter(x => x.d < 0).length ? `<h4 style="margin:14px 0 4px">Under budget</h4>${top5(devs.filter(x => x.d < 0).reverse().map(x => li(x, true)))}` : ''}
+    ${yoy.length ? `<h4 style="margin:14px 0 4px">Steget mest siden ${+y - 1}</h4>${top5(yoy.map(x => `<tr><td>${esc(x.l.name)}</td><td class="num muted">${fmt(x.a)}</td><td class="num">${fmt(x.n)}</td><td class="num st-crit">+${fmt(x.n - x.a)}</td></tr>`))}` : ''}
     ${goals.length ? `<h4 style="margin:14px 0 4px">Opsparingsmål</h4>${goals.map(({l, g}) => { const st = goalStatus(l.id, g); return `<p style="margin:2px 0;font-size:14px">${esc(g.name || l.name)}: ${kr(st.bal)} af ${kr(g.target)} (${Math.round(st.pct)} %) ${st.ok ? '<span class="st-good">✓ på sporet</span>' : '<span class="st-crit">⚠ bagud</span>'}</p>`; }).join('')}` : ''}
     ${ended.length ? `<p style="font-size:14px;margin:12px 0 0">Udgået/betalt ud: ${ended.map(esc).join(', ')}.</p>` : ''}
     <div class="acts"><span class="sp"></span>${S.years[String(+y + 1)] ? '' : '<button class="btn" data-act="nyFromReport">Opret budget ' + (+y + 1) + '</button>'}<button class="btn primary" data-act="close">Luk</button></div>`, () => { MODAL_ACTS = { nyFromReport(){ closeModal(); S.year = y; newYearModal(); } }; }, true);
@@ -1529,6 +1533,10 @@ function curRecMonth(b){
   for (let m = 0; m <= cur; m++) if (!isRec(b, m)) return m;
   return cur;
 }
+/* nyt budgetbeløb: afstemte måneder røres ikke, og er det faktiske beløb allerede skrevet ind, ændres kun budgettet bag det */
+function setPlan(b, l, m, v){ if (isRec(b, m)) return false; const a = +l.amounts[m] || 0;
+  if (l.plan && l.plan[m] != null && a !== +l.plan[m]){ if (+l.plan[m] === v) return false; l.plan[m] = v; return true; }
+  if (a === v) return false; l.amounts[m] = v; if (l.plan && l.plan[m] != null) l.plan[m] = v; return true; }
 const planOf = (l, m) => l.plan && l.plan[m] != null ? +l.plan[m] : (+l.amounts[m] || 0);
 function vReconcile(){
   const b = B(), m = curRecMonth(b), done = isRec(b, m), Mn = MONL[m][0].toUpperCase() + MONL[m].slice(1);
@@ -1659,13 +1667,15 @@ function recHints(b, m, diff, c){
     else if (!isRec(b, m - 1)) add('prevopen', `${MONL[m - 1][0].toUpperCase() + MONL[m - 1].slice(1)} er ikke afstemt. Saldoen bygger videre på den måned, så afstem den først.`);
   }
   /* 8. Ændrede poster i måneden */
-  const ch = lines.filter(x => x.a !== x.p && !/^(renter|regulering)$/i.test(x.l.name)).sort((x, y) => Math.abs(y.a - y.p) - Math.abs(x.a - x.p)).slice(0, 4);
-  if (ch.length && out.length < 6) add('changed', `Dobbelttjek de poster, I har rettet i ${MONL[m]}: ${ch.map(x => `${esc(x.l.name)} (${kr(x.p)} → ${kr(x.a)})`).join(', ')}.`);
+  const ch = lines.filter(x => x.a !== x.p && !/^(renter|regulering)$/i.test(x.l.name)).sort((x, y) => Math.abs(y.a - y.p) - Math.abs(x.a - x.p));
+  if (ch.length && out.length < 6) add('changed', `Dobbelttjek de poster, I har rettet i ${MONL[m]}: ${restList(ch.map(x => `${esc(x.l.name)} (${kr(x.p)} → ${kr(x.a)})`), 4)}`);
   return out;
 }
 function devTxt(d, type){ if (!d) return '<span class="muted">–</span>'; const good = type === 'income' ? d > 0 : d < 0; return `<span class="${good ? 'st-good' : 'st-crit'}">${d > 0 ? '+' : ''}${fmt(d)}</span>`; }
 /* ---------- KORT FORTALT OM MÅNEDEN ----------
    look = bør ses efter eller justeres, info = overblik. Vises under Afstem og lige efter, at måneden er markeret som afstemt. */
+/* de første n, og resten bag "Vis n mere" */
+const restList = (a, n) => a.length <= n + 1 ? a.join(' · ') + '.' : `${a.slice(0, n).join(' · ')} <details class="fold" style="margin:2px 0 0"><summary>Vis ${a.length - n} mere</summary>${a.slice(n).join(' · ')}</details>`;
 function recPoints(b, m){
   const c = calc(b), look = [], info = [], Mn = MONL[m], sg = v => (v > 0 ? '+' : '') + kr(v), skip = /^(renter|regulering)$/i;
   const go = (l, txt) => ` <button class="btn ghost small" data-act="recGo" data-m="${m}" data-l="${esc(l.id)}">${txt || 'Se posten'}</button>`;
@@ -1682,11 +1692,11 @@ function recPoints(b, m){
   rows.filter(x => !used.has(x.l.id) && !skip.test(x.l.name) && Math.abs(x.d) >= 50 && Math.abs(x.d) >= .1 * Math.abs(x.p || 1)).forEach(x => { let n = 1, t = x.d;
     for (let k = m - 1; k >= 0; k--){ const q = planOf(x.l, k), v = +x.l.amounts[k] || 0; if (!isRec(b, k)) break; if (!q && !v) continue; const d = v - q; if (Math.sign(d) !== Math.sign(x.d) || Math.abs(d) < 50) break; n++; t += d; }
     if (n >= 2 && x.p){ used.add(x.l.id); look.push(`<b>${esc(x.l.name)}</b> har ligget ${x.d > 0 ? 'over' : 'under'} budgettet ${n} gange i træk (i alt ${sg(t)}). Overvej at rette de kommende måneder.${m < 11 ? ` <button class="btn ghost small" data-act="recBulk" data-c="${esc(x.cat.id)}" data-l="${esc(x.l.id)}" data-m="${m}">Ret flere måneder</button>` : ''}`); } });
-  rows.filter(x => !used.has(x.l.id) && !skip.test(x.l.name) && x.p && Math.abs(x.d) >= 300 && Math.abs(x.d) >= .5 * x.p).sort((x, y) => Math.abs(y.d) - Math.abs(x.d)).slice(0, 4).forEach(x => { used.add(x.l.id); look.push(`<b>${esc(x.l.name)}</b> er langt fra budgettet: ${kr(x.a)} mod ${kr(x.p)} (${sg(x.d)}). Er beløbet rigtigt?${go(x.l)}`); });
+  rows.filter(x => !used.has(x.l.id) && !skip.test(x.l.name) && x.p && Math.abs(x.d) >= 300 && Math.abs(x.d) >= .5 * x.p).sort((x, y) => Math.abs(y.d) - Math.abs(x.d)).forEach(x => { used.add(x.l.id); look.push(`<b>${esc(x.l.name)}</b> er langt fra budgettet: ${kr(x.a)} mod ${kr(x.p)} (${sg(x.d)}). Er beløbet rigtigt?${go(x.l)}`); });
   info.unshift(`${Mn[0].toUpperCase() + Mn.slice(1)} gav <b>${sg(res)}</b>, ${Math.abs(dev) < 5 ? 'som budgetteret' : `${kr(Math.abs(dev))} <span class="${dev > 0 ? 'st-good' : 'st-crit'}">${dev > 0 ? 'bedre' : 'dårligere'}</span> end budgettet`}.`);
   const big = rows.filter(x => !used.has(x.l.id) && x.p && !skip.test(x.l.name) && Math.abs(x.d) >= 25).sort((x, y) => Math.abs(y.d) - Math.abs(x.d));
-  if (big.length) info.push(`Største afvigelser: ${big.slice(0, 3).map(x => `${esc(x.l.name)} ${sg(x.d)}`).join(' · ')}${big.length > 3 ? ` · og ${big.length - 3} mindre` : ''}.`);
-  const nw = rows.filter(x => !x.p && x.a && !skip.test(x.l.name)); if (nw.length) info.push(`Ikke i budgettet: ${nw.slice(0, 4).map(x => `${esc(x.l.name)} ${kr(x.a)}`).join(' · ')}${nw.length > 4 ? ` · og ${nw.length - 4} mere` : ''}.`);
+  if (big.length) info.push(`Største afvigelser: ${restList(big.map(x => `${esc(x.l.name)} ${sg(x.d)}`), 3)}`);
+  const nw = rows.filter(x => !x.p && x.a && !skip.test(x.l.name)); if (nw.length) info.push(`Ikke i budgettet: ${restList(nw.map(x => `${esc(x.l.name)} ${kr(x.a)}`), 4)}`);
   const hit = rows.filter(x => x.p && Math.abs(x.d) < 25).length, tot = rows.filter(x => x.p).length; if (tot) info.push(`${hit} af ${tot} poster ramte budgettet.`);
   const rg = rows.find(x => /^regulering$/i.test(x.l.name) && x.a); if (rg) (Math.abs(rg.a) > REC_ROUND ? look : info).push(`Der er bogført ${kr(rg.a)} som regulering${Math.abs(rg.a) > REC_ROUND ? ' – en difference, der ikke er fundet' : ' (afrunding)'}.`);
   return {look, info, c, dev}; }
@@ -1873,7 +1883,7 @@ const TX_SYN = {faglige: 'kasse', sundheds: 'kasse', sundhedsf: 'kasse', sygefor
 function rankLines(tx, b, m){
   const L = allLines(b), rule = ruleIds(tx.text), tt0 = txToks(tx.text), cand = new Map();
   const tt = tt0.concat(tt0.map(x => TX_SYN[x]).filter(Boolean));
-  rule.forEach(id => cand.set(id, 20));
+  rule.forEach((id, i) => cand.set(id, i ? 20 : 21)); // det I sidst selv valgte, står først
   const am = (S.rules.amt || {})[amtKey(tx)]; if (am) cand.set(am, 34); // samme tekst og samme beløb som sidst
   for (const {l} of L){ const lt = txToks(l.name + ' ' + ((S.ins.lines || {})[l.id] || {}).provider);
     const hit = tt.filter(x => lt.some(w => x === w || (w.length >= 4 && x.length >= 4 && (x.startsWith(w) || w.startsWith(x) || (x.length >= 5 && w.includes(x)))))).length; if (hit) cand.set(l.id, (cand.get(l.id) || 0) + hit * 3); }
@@ -1974,6 +1984,9 @@ function parseShot(lines, W, greenAt){
   out.forEach(t => { t.amt = t.abs * (t.sign > 0 || t.green ? 1 : t.sign < 0 ? -1 : anyGreen || !anyMinus ? -1 : 1); });
   return out;
 }
+/* "Flere billeder" blev fortrudt eller kunne ikke læses: vis de linjer, der allerede er læst og rettet */
+document.addEventListener('cancel', e => { if (e.target && e.target.id === 'shotIn') shotBack(); }, true);
+function shotBack(){ const k = window.__shotKeep; window.__shotKeep = null; if (k && k.length) setTimeout(() => shotsToStatement(k), 50); }
 async function importShots(files){
   const b = B(), m0 = curRecMonth(b);
   openModal(`<h2>Læser skærmbillede${files.length > 1 ? 'r' : ''}</h2><p class="muted" id="ocrSt">Henter tekstgenkendelse… (første gang ca. 10 MB, derefter husker telefonen den)</p><p class="muted" style="font-size:12.5px">Billederne bliver læst her på din egen telefon/computer og sendes ikke nogen steder hen.</p>`);
@@ -1992,10 +2005,10 @@ async function importShots(files){
       const greenAt = bb => { let n = 0, g = 0; for (let y = bb.y0; y < bb.y1; y += 2) for (let x = bb.x0; x < bb.x1; x += 2){ const i = (y * cv.width + x) * 4; n++; if (px[i + 1] > px[i] + 30 && px[i + 1] > px[i + 2] + 15) g++; } return n ? g / n : 0; };
       all = all.concat(parseShot(lines, cv.width, greenAt));
     }
-  } catch (e){ closeModal(); toast('Kunne ikke læse billedet: ' + (e && e.message || e)); return; }
+  } catch (e){ closeModal(); toast('Kunne ikke læse billedet: ' + (e && e.message || e)); shotBack(); return; }
   const seen = new Set(); all = all.filter(t => { const k = [t.text, t.amt, t.d ? t.d.m + '-' + t.d.d : '', isFinite(t.saldo) ? t.saldo : ''].join('|'); if (seen.has(k)) return false; seen.add(k); return true; });
   all.forEach(t => { if (!t.d) t.d = {y: +b.year, m: m0, d: 1}; });
-  if (window.__shotKeep){ all = window.__shotKeep.concat(all.filter(t => !window.__shotKeep.some(k => k.text === t.text && k.amt === t.amt && k.d.m === t.d.m && k.d.d === t.d.d))); window.__shotKeep = null; }
+  if (window.__shotKeep){ all = window.__shotKeep.concat(all.filter(t => !window.__shotKeep.some(k => k.text === t.text && (k.amt0 != null ? k.amt0 : k.amt) === Math.round(t.amt * 100) / 100 && k.d.m === t.d.m && k.d.d === t.d.d))); window.__shotKeep = null; }
   if (!all.length){ closeModal(); toast('Fandt ingen beløb i billedet – prøv et skarpere skærmbillede'); return; }
   shotsToStatement(all);
 }
@@ -2023,11 +2036,27 @@ function offerFuture(b, m, only, probe){
   return true;
 }
 function shotsToStatement(all){
-  const b = B(), tx = all.map((r, k) => Object.assign(r, {k, amt: Math.round(r.amt * 100) / 100}));
+  const b = B(), tx = all.map((r, k) => Object.assign(r, {k, amt: Math.round(r.amt * 100) / 100})); tx.forEach(t => { if (t.amt0 == null) t.amt0 = t.amt; });
   const yr = tx.filter(t => t.d.y === +b.year); if (!yr.length){ toast(`Ingen linjer fra ${b.year} i billedet`); return; }
   const cnt = {}; yr.forEach(t => { if (!t.del) cnt[t.d.m] = (cnt[t.d.m] || 0) + 1; }); const ms = Object.keys(cnt).map(Number).sort((x, y) => x - y);
   const m = ms.includes(curRecMonth(b)) ? curRecMonth(b) : ms.reduce((x, y) => cnt[y] > cnt[x] ? y : x, ms[0]);
   closeModal(); statementModal(tx, m, ms, true);
+}
+/* Bevægelser, der tidligere er lagt ind i måneden (kun dag og beløb), så to kontoudtog for samme måned lægges sammen i stedet for at overskrive hinanden.
+   Har I selv skrevet et andet beløb, beholdes det, medmindre I sætter hak. */
+const impKey = (d, amt) => d + '|' + (+amt || 0).toFixed(2);
+function stmtPlan(b, m, rows){
+  const prev = (b.imp || {})[m] || {}, left = {}, lines = {}, gone = new Set();
+  rows.forEach(t => { if (!t.del && t.sel){ const k = impKey(t.d.d, t.amt); left[k] = (left[k] || 0) + 1; } });
+  for (const [id, es] of Object.entries(prev)){ const keep = es.filter(e => { const k = impKey(e[0], e[1]); if (left[k] > 0){ left[k]--; return false; } return true; }); if (keep.length !== es.length) gone.add(id); if (keep.length) lines[id] = {old: keep, now: []}; }
+  rows.forEach(t => { if (!t.del && t.sel && t.sel[0] !== '_') (lines[t.sel] = lines[t.sel] || {old: [], now: []}).now.push([t.d.d, t.amt]); });
+  gone.forEach(id => { if (!lines[id]) lines[id] = {old: [], now: [], none: true}; });
+  const out = [];
+  for (const [id, x] of Object.entries(lines)){ const hit = findLineIn(b, id); if (!hit) continue; const sg = hit.c.type === 'income' ? 1 : -1, tot = a => whole(sg * a.reduce((t, e) => t + e[1], 0));
+    const cur = +hit.l.amounts[m] || 0, plan = planOf(hit.l, m), was = prev[id] ? tot(prev[id]) : null, v = x.none ? plan : tot(x.old.concat(x.now));
+    if (!x.now.length && !gone.has(id)) continue;
+    out.push({id, l: hit.l, v, cur, oldV: x.old.length ? tot(x.old) : 0, nowV: tot(x.now), es: x.old.concat(x.now), own: cur !== 0 && cur !== v && cur !== plan && cur !== was}); }
+  return out;
 }
 function statementModal(tx, m, ms, ed){
   const b = B(); const asc = tx.length > 1 && (tx[0].d.y * 400 + tx[0].d.m * 32 + tx[0].d.d) <= (tx[tx.length - 1].d.y * 400 + tx[tx.length - 1].d.m * 32 + tx[tx.length - 1].d.d);
@@ -2038,7 +2067,8 @@ function statementModal(tx, m, ms, ed){
     for (const [k, g] of Object.entries(byKey)) if (g.length === ord[k].length && ord[k].every(id => findLineIn(b, id))){ g.sort((x, y) => Math.abs(y.amt) - Math.abs(x.amt)).forEach((t, i) => { t.sel = ord[k][i]; t.rank = [{id: ord[k][i], sc: 40, rule: true}].concat(t.rank || []); }); }
     spreadSuggestions(rows, b, m); }
   const opts = sel => `<option value="" ${!sel ? 'selected' : ''}>— Vælg post —</option><option value="__ign" ${sel === '__ign' ? 'selected' : ''}>Ignorér (fx overførsel mellem egne konti)</option><option value="__new" ${sel === '__new' ? 'selected' : ''}>+ Opret ny post</option>${b.categories.map(c => `<optgroup label="${esc(c.name)}">${c.lines.map(l => `<option value="${l.id}" ${sel === l.id ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</optgroup>`).join('')}`;
-  const saldoRow = (() => { const s = rows.filter(t => isFinite(t.saldo)); if (!s.length) return null; const sorted = s.slice().sort((a, b2) => (a.d.d - b2.d.d) || (asc ? a.k - b2.k : b2.k - a.k)); return sorted[sorted.length - 1].saldo; })();
+  const saldoRow = (() => { const s = rows.filter(t => isFinite(t.saldo)); if (!s.length) return null; const sorted = s.slice().sort((a, b2) => (a.d.d - b2.d.d) || (asc ? a.k - b2.k : b2.k - a.k)); const e = sorted[sorted.length - 1]; return {v: e.saldo, d: e.d.d}; })();
+  const ownBank = b.bank && b.bank[m] != null ? b.bank[m] : null, notOver = new Date() < lastBankDay(+b.year, m), take = new Set();
   openModal(`<h2>Kontoudtog – ${MONL[m]} ${esc(S.year)}</h2>
     <div class="inline" style="margin:4px 0 10px"><label class="field" style="max-width:180px">Måned<select class="inp" id="stM">${ms.map(x => `<option value="${x}" ${x === m ? 'selected' : ''}>${MONL[x]}</option>`).join('')}</select></label>
     <p class="muted" style="margin:0;font-size:13px;flex:1 1 ${ed ? '100%' : '0'}">${ed ? `${rows.filter(t => !t.del).length} bevægelser læst fra skærmbilledet. <b>Vælg posten i listen</b> – appen har foreslået de fleste ud fra tekst, selskab og beløb. Ret kun beløb eller +/−, hvis noget er læst forkert.${rows.some(t => t.planned && !t.del) ? ' Nogle er <b>planlagte</b> betalinger, der ikke er gået igennem endnu.' : ''}` : `${rows.length} bevægelser. Appen har foreslået en post til hver bevægelse ud fra tekst, selskab og beløb. Ret dem, der er forkerte – valgene huskes til næste gang.`}</p></div>
@@ -2048,9 +2078,9 @@ function statementModal(tx, m, ms, ed){
     : `<div class="tscroll" style="max-height:52vh;overflow:auto"><table class="tx"><thead><tr><th class="hide-s">Dato</th><th>Tekst</th><th style="text-align:right">Beløb</th><th>Post</th></tr></thead><tbody>
     ${rows.map((t, i) => `<tr class="${!t.sel ? 'unset' : t.sel === '__ign' ? 'ign' : ''}" data-txr="${i}"><td class="hide-s">${t.d.d}/${t.d.m + 1}</td><td>${esc(t.text)}</td><td class="amt ${t.amt < 0 ? '' : 'st-good'}">${t.amt < 0 ? '' : '+'}${fmt(t.amt)}</td><td><select data-tx="${i}" aria-label="Post for ${esc(t.text)}">${opts(t.sel)}</select></td></tr>`).join('')}
     </tbody></table></div>`}
-    <p id="stSum" style="margin:10px 0 4px;font-size:13.5px"></p>
-    <label class="chk"><input type="checkbox" id="stZero"><span>Sæt budgetposter uden bevægelse i ${MONL[m]} til 0 (de blev ikke betalt)</span></label>
-    ${saldoRow != null ? `<label class="chk"><input type="checkbox" id="stSaldo" checked><span>Brug saldoen fra kontoudtoget (${kr(saldoRow)}) som banksaldo ultimo ${MONL[m]}</span></label>` : ''}
+    <p id="stSum" style="margin:10px 0 4px;font-size:13.5px"></p><div id="stOwn"></div>
+    <label class="chk"><input type="checkbox" id="stZero"><span>Sæt budgetposter uden bevægelse i ${MONL[m]} til 0 (de blev ikke betalt). Beløb, I selv har rettet, bliver stående</span></label>
+    ${saldoRow != null ? `<label class="chk"><input type="checkbox" id="stSaldo"${!notOver && (ownBank == null || ownBank === whole(saldoRow.v)) ? ' checked' : ''}><span>Brug saldoen fra kontoudtoget (${kr(saldoRow.v)} den ${saldoRow.d}/${m + 1}) som banksaldo ultimo ${MONL[m]}${ownBank != null && ownBank !== whole(saldoRow.v) ? ` <span class="st-warn" style="font-size:12.5px">– I har selv skrevet ${kr(ownBank)}</span>` : notOver ? ` <span class="muted" style="font-size:12.5px">– ${MONL[m]} er ikke slut endnu</span>` : ''}</span></label>` : ''}
     <label class="chk"><input type="checkbox" id="stMark"><span>Markér ${MONL[m]} som afstemt bagefter${new Date() < lastBankDay(+b.year, m) ? ` <span class="muted" style="font-size:12.5px">– ${MONL[m]} er ikke slut endnu, så vent hellere</span>` : ''}</span></label>
     <div class="acts">${ed ? '<button class="btn small" data-act="stMore">📷 Flere billeder</button>' : ''}<span class="sp"></span><button class="btn" data-act="close">Annuller</button><button class="btn primary" data-act="stGo">Opdatér afstemningen</button></div>`, sheet => {
     const sums = () => { const per = {}; let un = 0, unN = 0; rows.forEach(t => { if (t.del) return; if (!t.sel){ un += t.amt; unN++; return; } if (t.sel === '__ign') return; const key = t.sel === '__new' ? '__new:' + t.text : t.sel; per[key] = (per[key] || 0) + t.amt; }); return {per, un, unN}; };
@@ -2058,9 +2088,13 @@ function statementModal(tx, m, ms, ed){
       const grp = {}; rows.forEach(t => { if (t.sel && t.sel[0] !== '_') (grp[t.sel] = grp[t.sel] || []).push(t); });
       const multi = Object.entries(grp).filter(([, g]) => g.length > 1).map(([id, g]) => { const h = findLineIn(b, id); if (!h) return ''; const sum = g.reduce((x, t) => x + Math.abs(t.amt), 0), plan = planOf(h.l, m), over = plan && sum > plan * 1.1 + 1;
         return `<li class="${over ? 'st-warn' : ''}"><b>${esc(h.l.name)}</b> får ${g.length} bevægelser lagt sammen: ${g.map(t => esc(t.text)).join(' + ')} = ${fmt(sum)} kr${plan ? ` (budget ${fmt(plan)} kr)` : ''}${over ? ' – tjek at det er rigtigt' : ''}</li>`; }).join('');
+      const pl = stmtPlan(b, m, rows), own = pl.filter(x => x.own), add = pl.filter(x => x.oldV && x.nowV && !x.own);
+      if (add.length) $('#stSum').innerHTML += `<ul style="margin:6px 0 0;padding-left:18px;font-size:12.5px">${add.map(x => `<li><b>${esc(x.l.name)}</b>: ${fmt(x.oldV)} fra tidligere + ${fmt(x.nowV)} nu = ${fmt(x.v)} kr</li>`).join('')}</ul>`;
+      $('#stOwn').innerHTML = own.length ? `<div class="banner warn" style="margin:8px 0;display:block"><b>I har selv rettet ${own.length === 1 ? 'dette beløb' : 'disse beløb'}</b> – ${own.length === 1 ? 'det' : 'de'} beholdes, medmindre I sætter hak:${own.map(x => `<label class="chk"><input type="checkbox" data-own="${esc(x.id)}" ${take.has(x.id) ? 'checked' : ''}><span>Ret ${esc(x.l.name)} fra ${fmt(x.cur)} til ${fmt(x.v)} kr</span></label>`).join('')}</div>` : '';
       if (multi) $('#stSum').innerHTML += `<ul style="margin:6px 0 0;padding-left:18px;font-size:12.5px">${multi}</ul>`; };
     sheet.addEventListener('change', e => { const t = e.target;
-      if (t.dataset.tx != null){ const r = rows[+t.dataset.tx]; r.sel = t.value; const tr = t.closest('[data-txr]'); tr.classList.toggle('unset', !r.sel); tr.classList.toggle('ign', r.sel === '__ign');
+      if (t.dataset.own != null){ t.checked ? take.add(t.dataset.own) : take.delete(t.dataset.own); return; }
+      if (t.dataset.tx != null){ const r = rows[+t.dataset.tx]; r.sel = t.value; r.auto = false; const tr = t.closest('[data-txr]'); tr.classList.toggle('unset', !r.sel); tr.classList.toggle('ign', r.sel === '__ign');
         if (r.sel && r.sel[0] !== '_'){ const k = txKey(r.text); rows.forEach((o, j) => { if (j !== +t.dataset.tx && !o.sel && !o.del && txKey(o.text) === k && k){ o.sel = r.sel; const s2 = sheet.querySelector(`[data-tx="${j}"]`); if (s2){ s2.value = r.sel; s2.closest('[data-txr]').classList.remove('unset', 'ign'); } } }); }
         draw(); }
       if (t.id === 'stM'){ closeModal(); statementModal(tx, +t.value, ms, ed); } });
@@ -2069,28 +2103,30 @@ function statementModal(tx, m, ms, ed){
     MODAL_ACTS = {
       stSign(t){ const r = rows[+t.dataset.i]; r.amt = -r.amt; t.textContent = r.amt < 0 ? '−' : '+'; draw(); },
       stDel(t){ const r = rows[+t.dataset.i]; r.del = true; const c = t.closest('[data-txr]'); if (c) c.remove(); draw(); },
-      stMore(){ window.__shotKeep = tx.filter(t => !t.del); closeModal(); $('#shotIn').click(); },
+      stMore(){ window.__shotKeep = tx.slice(); closeModal(); $('#shotIn').click(); },
       stGo(){
-      const {per} = sums(); const newRules = Object.assign({}, S.rules.map || {}); let changed = 0, created = 0;
-      const touched = new Set();
+      const {per} = sums(); const newRules = Object.assign({}, S.rules.map || {}); let changed = 0, created = 0, kept = 0;
+      const touched = new Set(), imp = Object.assign({}, (b.imp || {})[m]), zeroOk = l => !imp[l.id] && (+l.amounts[m] || 0) === planOf(l, m), pl = stmtPlan(b, m, rows);
       for (const [key, total] of Object.entries(per)){
         if (key.startsWith('__new:')){ const text = key.slice(6), isInc = total > 0; const cat = isInc ? b.categories.find(c => c.type === 'income') : (b.categories.find(c => /diverse/i.test(c.name)) || b.categories.filter(c => c.type === 'expense').pop());
-          const name = text.replace(/\s{2,}/g, ' ').slice(0, 40) || 'Ny post'; const l = {id: uniqueLineId(name), name, amounts: Array(12).fill(0), oneOff: true, plan: Array(12).fill(null)}; l.plan[m] = 0; l.amounts[m] = whole(Math.abs(total)); cat.lines.push(l); created++; continue; }
-        const hit = findLineIn(b, key); if (!hit) continue; touched.add(key);
-        const v = whole(hit.c.type === 'income' ? total : -total);
-        if ((+hit.l.amounts[m] || 0) !== v){ keepPlan(hit.l, m); hit.l.amounts[m] = v; changed++; }
+          const name = text.replace(/\s{2,}/g, ' ').slice(0, 40) || 'Ny post'; const l = {id: uniqueLineId(name), name, amounts: Array(12).fill(0), oneOff: true, plan: Array(12).fill(null)}; l.plan[m] = 0; l.amounts[m] = whole(Math.abs(total)); cat.lines.push(l); created++;
+          imp[l.id] = rows.filter(t => !t.del && t.sel === '__new' && t.text === text).map(t => [t.d.d, t.amt]); touched.add(l.id); }
       }
-      if ($('#stZero').checked) b.categories.forEach(c => c.lines.forEach(l => { if (!touched.has(l.id) && (+l.amounts[m] || 0) !== 0 && !rows.some(t => t.sel === l.id)){ keepPlan(l, m); l.amounts[m] = 0; changed++; } }));
+      for (const x of pl){ touched.add(x.id); if (x.es.length) imp[x.id] = x.es; else delete imp[x.id];
+        if (x.own && !take.has(x.id)){ kept++; continue; }
+        if (x.cur !== x.v){ keepPlan(x.l, m); x.l.amounts[m] = x.v; changed++; } }
+      b.imp = Object.assign({}, b.imp, {[m]: imp});
+      if ($('#stZero').checked) b.categories.forEach(c => c.lines.forEach(l => { if (!touched.has(l.id) && zeroOk(l) && (+l.amounts[m] || 0) !== 0 && !rows.some(t => t.sel === l.id)){ keepPlan(l, m); l.amounts[m] = 0; changed++; } }));
       const newAmt = Object.assign({}, S.rules.amt || {});
-      rows.forEach(t => { if (t.sel && t.sel[0] !== '_'){ const k = txKey(t.text); if (k){ const arr = newRules[k] || []; if (!arr.includes(t.sel)) newRules[k] = arr.concat(t.sel); } if (txToks(t.text)[0]) newAmt[amtKey(t)] = t.sel; } });
+      rows.forEach(t => { if (t.sel && t.sel[0] !== '_'){ const k = txKey(t.text); if (k){ const arr = newRules[k] || []; if (t.auto === false) newRules[k] = [t.sel].concat(arr.filter(x => x !== t.sel)); else if (!arr.includes(t.sel)) newRules[k] = arr.concat(t.sel); } if (txToks(t.text)[0]) newAmt[amtKey(t)] = t.sel; } });
       const newOrd = Object.assign({}, S.rules.order || {}), kg = {};
       rows.forEach(t => { if (!t.del && t.sel && t.sel[0] !== '_'){ const k = txKey(t.text); if (k) (kg[k] = kg[k] || []).push(t); } });
       for (const [k, g] of Object.entries(kg)){ if (g.length > 1 && new Set(g.map(t => t.sel)).size > 1) newOrd[k] = g.slice().sort((x, y) => Math.abs(y.amt) - Math.abs(x.amt)).map(t => t.sel); else if (g.length > 1) delete newOrd[k]; }
       S.rules = Object.assign({}, S.rules, {map: newRules, amt: newAmt, order: newOrd}); saveRules();
-      const sEl = $('#stSaldo'); if (sEl && sEl.checked && saldoRow != null){ b.bank = b.bank || {}; b.bank[m] = whole(saldoRow); }
+      const sEl = $('#stSaldo'); if (sEl && sEl.checked && saldoRow != null){ b.bank = b.bank || {}; b.bank[m] = whole(saldoRow.v); }
       if ($('#stMark').checked){ b.rec = b.rec || Array(12).fill(false); b.rec[m] = true; const d = new Date(); b.reconciled = d.getDate() + '. ' + MONL[d.getMonth()] + ' ' + d.getFullYear(); }
       saveYear(); S.recMonth = m; closeModal(); S.tab = 'afstem'; history.replaceState(null, '', '#afstem'); render();
-      toast(`${changed} post${changed !== 1 ? 'er' : ''} opdateret${created ? `, ${created} ny${created > 1 ? 'e' : ''}` : ''} ✓`);
+      toast(`${changed} post${changed !== 1 ? 'er' : ''} opdateret${created ? `, ${created} ny${created > 1 ? 'e' : ''}` : ''}${kept ? ` · ${kept} af jeres egne beløb beholdt` : ''} ✓`);
       setTimeout(() => { if (isRec(b, m)) recBriefModal(b, m, touched); else offerFuture(b, m, touched); }, 400);
     } };
   }, true);
@@ -2556,7 +2592,7 @@ function rollLine(l, cat, o){
 }
 function buildNextYear(from, o){
   o = Object.assign({}, o, {year: +from.year + 1});
-  const nb = clone(from); nb.year = from.year + 1; nb.reconciled = ''; nb.rec = Array(12).fill(false); nb.bank = {};
+  const nb = clone(from); nb.year = from.year + 1; nb.reconciled = ''; nb.rec = Array(12).fill(false); nb.bank = {}; delete nb.imp;
   nb.categories.forEach(c => c.lines.forEach(l => delete l.plan));
   const changes = [];
   nb.categories.forEach((cat, ci) => cat.lines.forEach((l, li) => {
@@ -2646,13 +2682,13 @@ function pendingFromPrev(y){
 const syncT = {};
 function scheduleSync(ny){
   if (!S.years[ny] || !S.years[ny].linked) return;
-  clearTimeout(syncT[ny]); syncT[ny] = setTimeout(() => { const r = syncFromPrev(ny); if (r && r.changed.length){ saveYear(ny); toast(`Budget ${ny} er opdateret automatisk: ${r.changed.slice(0, 3).join(', ')}${r.changed.length > 3 ? ' m.fl.' : ''}`); softRender(); } }, 900);
+  clearTimeout(syncT[ny]); syncT[ny] = setTimeout(() => { const r = syncFromPrev(ny); if (r && r.changed.length){ saveYear(ny); toast(`Budget ${ny} er opdateret automatisk: ${r.changed.slice(0, 3).join(', ')}${r.changed.length > 3 ? ` og ${r.changed.length - 3} mere – se “Versionshistorik” under Budget` : ''}`); softRender(); } }, 900);
 }
 function syncReviewModal(){
   const y = S.year, b = B(), list = pendingFromPrev(y); if (!list.length){ toast('Ingen ventende ændringer'); return; }
-  openModal(`<h2>Ændringer fra ${+y - 1}</h2><p class="muted" style="margin:0 0 12px">Disse poster er ændret i ${+y - 1}, men du har selv rettet dem i ${y}. Vælg hvilke der skal opdateres – resten beholder dine tal.</p>
+  openModal(`<h2>Ændringer fra ${+y - 1}</h2><p class="muted" style="margin:0 0 12px">Disse poster er ændret i ${+y - 1}, men du har selv rettet dem i ${y}. Sæt hak ved dem, der skal opdateres – resten beholder dine tal.</p>
     <div class="tscroll"><table class="t"><thead><tr><th>Post</th><th>Dine tal ${y}</th><th>Nye tal</th><th>Opdatér</th></tr></thead><tbody>
-    ${list.map((x, i) => { const nw = x.l.amounts.map((v, m) => x.ms.includes(m) ? +x.nl.amounts[m] || 0 : +v || 0); return `<tr><td>${esc(x.l.name)}<span class="muted" style="font-size:11px"> · ${x.ms.map(m => MON[m]).join(', ')}</span></td><td class="num">${fmt(sum(x.l.amounts))}</td><td class="num">${fmt(sum(nw))}</td><td><input type="checkbox" data-sri="${i}" checked aria-label="Opdatér ${esc(x.l.name)}"></td></tr>`; }).join('')}
+    ${list.map((x, i) => { const nw = x.l.amounts.map((v, m) => x.ms.includes(m) ? +x.nl.amounts[m] || 0 : +v || 0); return `<tr><td>${esc(x.l.name)}<span class="muted" style="font-size:11px"> · ${x.ms.map(m => MON[m]).join(', ')}</span></td><td class="num">${fmt(sum(x.l.amounts))}</td><td class="num">${fmt(sum(nw))}</td><td><input type="checkbox" data-sri="${i}" aria-label="Opdatér ${esc(x.l.name)}"></td></tr>`; }).join('')}
     </tbody></table></div>
     <div class="acts"><span class="sp"></span><button class="btn" data-act="close">Senere</button><button class="btn primary" data-act="srGo">Gem valg</button></div>`, sheet => {
     MODAL_ACTS = { srGo(){ $$('[data-sri]', sheet).forEach(cb => { const x = list[+cb.dataset.sri]; x.ms.forEach(m => { const n = +x.nl.amounts[m] || 0; if (cb.checked) x.l.amounts[m] = n; x.l.auto[m] = n; }); }); saveYear(y); closeModal(); render(); toast('Budget ' + y + ' er opdateret ✓'); } };
@@ -3882,7 +3918,7 @@ function telCard(){
       <div class="ttot"><span class="pn"><b>I alt pr. måned</b><br><span class="muted" style="font-size:12px">pr. år: ${kr(now * 12)} → ${b ? kr(b.mo * 12) : '–'}</span></span><span class="tnum"><span><b>${md(now)}</b></span><span><b>${b ? md(b.mo) : '–'}</b></span><span>${b ? dTag(now, b.mo) : ''}</span></span></div>
       <p class="muted" style="font-size:12px;margin:6px 0 0">Tryk på en person for detaljer og andre muligheder. “Bedst” er den billigste samlede opsætning – ikke nødvendigvis det billigste for hver person alene, fordi musik og streaming kan ligge i en pakke.</p></div>
     <div style="margin:10px 0"><button class="btn small" data-act="telSimGo">🔀 Prøv et skift – se effekten</button></div>
-    <details class="fold provbox" id="telOpts"><summary>Andre samlede opsætninger (${Math.max(0, Math.min(4, opts.length))})</summary><div class="plist">${opts.slice(0, 4).map(optRow).join('') || '<p class="muted">Ingen opsætning dækker behovet med de priser, appen kender.</p>'}</div>
+    <details class="fold provbox" id="telOpts"><summary>Andre samlede opsætninger (${opts.length})</summary><div class="plist">${opts.slice(0, 4).map(optRow).join('') + (opts.length > 4 ? `<details class="fold"><summary>Vis ${opts.length - 4} mere</summary>${opts.slice(4).map(optRow).join('')}</details>` : '') || '<p class="muted">Ingen opsætning dækker behovet med de priser, appen kender.</p>'}</div>
       <p class="muted" style="font-size:12px;margin:6px 0 0">Oprettelse fordeles over ${TEL_SETUP_MONTHS} mdr. Kampagnepriser tæller ikke med.</p></details>
     <details class="fold provbox" id="telNeeds"><summary>Streaming I vil have</summary>
       <p class="muted" style="font-size:13px;margin:6px 0">Sæt flueben ved de tjenester, I faktisk bruger. Data og musik pr. person retter du under personen ovenfor.</p>
@@ -4082,6 +4118,7 @@ document.addEventListener('change', e => {
   if (t.id === 'fileIn' && t.files[0]){ importExcel(t.files[0]); t.value = ''; }
   if (t.id === 'backupIn' && t.files[0]){ importBackup(t.files[0]); t.value = ''; }
   if (t.id === 'csvIn' && t.files[0]){ importStatement(t.files[0]); t.value = ''; }
+  if (t.id === 'shotIn' && !t.files.length) shotBack();
   if (t.id === 'shotIn' && t.files.length){ importShots([...t.files]); t.value = ''; }
   if (t.dataset.pbank != null){ const m = +t.dataset.pbank, y = m === 0 ? String(+S.year - 1) : S.year, pb = S.years[y], pm = m === 0 ? 11 : m - 1, v = parseAmtDk(t.value);
     if (pb){ pb.bank = pb.bank || {}; if (t.value.trim() === '') delete pb.bank[pm]; else if (isFinite(v)) pb.bank[pm] = whole(v); saveYear(y); render(); } }
@@ -4323,7 +4360,7 @@ function policyModal(opts = {}){
         const by = S.years[y]; let hit = findLineIn(by, id), l;
         if (!hit){ const cat = by.categories.find(c => c.type === 'insurance') || by.categories.find(c => c.type !== 'income'); l = {id, name: name || (findLineIn(b, id) || {l: {name: 'Forsikring'}}).l.name, amounts: Array(12).fill(0)}; cat.lines.push(l); }
         else l = hit.l;
-        for (let m = (y === y0 ? mStart : 0); m < 12; m++){ const v = pay(m) ? pr : 0; if ((+l.amounts[m] || 0) !== v){ if (isRec(by, m)) keepPlan(l, m); l.amounts[m] = v; } }
+        for (let m = (y === y0 ? mStart : 0); m < 12; m++){ setPlan(by, l, m, pay(m) ? pr : 0); }
         const clean = String(l.note || '').replace(/(?:pr\.?|fra|per)\s*(?:\d{1,2}\s*[\/.]\s*\d{1,2}\s*[\/.]?\s*)?\d{4}\s*:?\s*(?:kr\.?\s*)?\d[\d.]*(?:,\d+)?,?-?/gi, '').trim();
         const nt = `${co || 'Ny pris'} fra ${MONL[mStart]} ${y0}: ${fmt(pr)} kr ${f === 1 ? 'pr. md.' : f === 3 ? 'pr. kvartal' : f === 6 ? 'pr. halvår' : 'pr. år'}`;
         l.note = (clean ? clean + '\n' : '') + nt;
@@ -4348,10 +4385,7 @@ function useQuoteModal(id){
       const y = $('#uqY').value, m0 = +$('#uqM').value, p = $('#uqP').value, b = S.years[y];
       let line = null; b.categories.forEach(c => c.lines.forEach(l => { if (l.id === q.lineId) line = l; }));
       if (!line){ toast('Posten findes ikke i ' + y); return; }
-      for (let m = m0; m < 12; m++) line.amounts[m] = 0;
-      if (p === 'm') for (let m = m0; m < 12; m++) line.amounts[m] = Math.round(q.yearly / 12);
-      if (p === 'q') for (let m = m0; m < 12; m += 3) line.amounts[m] = Math.round(q.yearly / 4);
-      if (p === 'y') line.amounts[m0] = Math.round(q.yearly);
+      for (let m = m0; m < 12; m++) setPlan(b, line, m, p === 'm' ? Math.round(q.yearly / 12) : p === 'q' ? ((m - m0) % 3 ? 0 : Math.round(q.yearly / 4)) : m === m0 ? Math.round(q.yearly) : 0);
       const note = `Skiftet til ${q.company} fra ${MONL[m0]} ${y}`; line.note = line.note ? line.note + '\n' + note : note;
       saveYear(y); q.status = 'valgt'; saveQuote(q);
       const m = S.ins.lines[q.lineId] || (S.ins.lines[q.lineId] = {}); m.provider = q.company; saveIns();
@@ -4891,7 +4925,7 @@ const ACTS = {
     h[t.dataset.k] = +t.dataset.d ? addMonthsStr(now, 1) : 'always'; S.hh = Object.assign({}, S.hh, {remHide: h}); saveHH(); render(); toast(+t.dataset.d ? 'Skjult i en måned' : 'Skjult – kan vises igen under Skjulte'); },
   remShow(t){ const h = remHideMap(); delete h[t.dataset.k]; S.hh = Object.assign({}, S.hh, {remHide: h}); saveHH(); render(); toast('Vises igen'); },
   csv(){ $('#csvIn').click(); },
-  shot(){ $('#shotIn').click(); },
+  shot(){ window.__shotKeep = null; $('#shotIn').click(); },
   bview(t){ store.set('budget.view', t.dataset.v); render(); },
   goalEdit(t){ goalModal(t.dataset.l); },
   async openDoc(t){ const d = ((S.docs.lines || {})[t.dataset.l] || [])[+t.dataset.i]; if (!d || !S.assets || !S.assets.resolve) return; try { const url = await S.assets.resolve(d.id); const a = document.createElement('a'); a.href = url; a.download = d.name; document.body.appendChild(a); a.click(); a.remove(); } catch (e){ toast('Kunne ikke hente dokumentet'); } },

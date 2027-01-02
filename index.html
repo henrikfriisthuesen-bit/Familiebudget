@@ -553,6 +553,14 @@ details.more{margin-top:4px}details.more>summary{font-size:13.5px;color:var(--ac
 }
 @media (max-width:520px){.tiles.mini .tile{padding:9px 9px}.tiles.mini .v{font-size:16px;letter-spacing:-.01em}}
 @media (max-width:380px){.tiles.mini .v{font-size:14.5px}.box .tile{padding:10px}.box .tile .v{font-size:17px}.olist>.card.collapsed>h2{font-size:14.5px}}
+/* v114: navne og tal skæres ikke af – de brydes */
+.lname .t,.lrow .nm div,.wm .it span:first-child,.hbar .lb,.cathead h3 .cn,.tile .v,.st-ms .v{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:break-word}
+.wm .it span:first-child{min-width:0}.wm .it span:last-child{flex:none}
+table.ys .yn{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.25;overflow-wrap:anywhere;hyphens:auto}
+.card>.ysw,.card>[data-segp]>.ysw{margin:0;padding:0}
+@media (max-width:899px){.olist .mfold .tscroll,.olist .card details .tscroll,.olist .card>div>.tscroll{margin-left:-14px;margin-right:-14px;padding-left:14px;padding-right:14px}}
+table.tot th:first-child,table.tot td:first-child{white-space:normal;overflow:visible}
+@media (max-width:899px){.olist>.card.collapsed>h2{flex-wrap:nowrap}.olist>.card.collapsed>h2>.hint{white-space:normal;overflow:visible;line-height:1.25}.olist>.card.collapsed>h2>.badge{white-space:normal;overflow:visible}}
 </style>
 </head>
 <body>

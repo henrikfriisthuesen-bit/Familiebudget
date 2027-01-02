@@ -4225,9 +4225,10 @@ function useQuoteModal(id){
 /* Satser er skøn og kan rettes under "Ret satser" – tjek altid skat.dk for det aktuelle år */
 // Det ekstra nedslag på 8 % gælder kun de første 50.000 kr i renter pr. person
 const RENTE_CAP = 50000, renteVal = (r, v) => Math.min(r, RENTE_CAP) * v + Math.max(0, r - RENTE_CAP) * Math.max(0, v - .08);
-const TAXP = {rentVal: 0.33, ligVal: 0.255, unionCap: 7000, kmA: 2.28, kmB: 1.14, kmLow: 24, kmMid: 120};
+const TAXP = {rentVal: 0.33, ligVal: 0.255, unionCap: 7000, kmA: 2.44, kmB: 1.22, kmLow: 24, kmMid: 120};
+const TAXP_Y = {2025: {kmA: 2.23, kmB: 1.12}, 2026: {kmA: 3.17, kmB: 1.59}}; // kørselssatser, der kun gælder det år (2026 var midlertidigt forhøjet)
 const taxData = () => Object.assign({years: {}, params: {}, docRead: {}}, S.hh.tax || {});
-const taxP = () => Object.assign({}, TAXP, taxData().params || {});
+const taxP = Y => Object.assign({}, TAXP, TAXP_Y[Y] || {}, taxData().params || {});
 const taxYear = () => { const n = new Date(); return n.getMonth() >= 10 ? n.getFullYear() + 1 : n.getFullYear(); };
 const taxBudget = Y => S.years[String(Y)] || S.years[String(Y - 1)] || B();
 function taxPersons(b){ const ps = allLines(b, (l, c) => c.type === 'income' && /^overf(ø|oe)rt fra\s+/i.test(l.name)).map(x => x.l.name.replace(/^overf(ø|oe)rt fra\s+/i, '').trim()); return ps.length ? ps : ['Person 1', 'Person 2']; }
@@ -4261,7 +4262,7 @@ function renteBox(t){ const r = rentePersons(t); if (!r.any || !t.loans.some(x =
     ${off.length ? `<div style="margin-top:8px"><button class="btn small primary" data-act="renteUse" data-y="${t.Y}">Rettet på skat.dk – brug tallene her</button></div>` : '<div class="st-good" style="font-size:13px;margin-top:6px">✓ Tallene her i appen passer</div>'}</div>`; }
 // exp: regn med de forventede renter, hvor det indtastede tydeligt afviger
 function taxCalc(Y, exp){
-  const td = taxData(), b = taxBudget(Y), ty = td.years[Y] || {}, py = td.years[Y - 1] || {}, P = taxP(), ps = taxPersons(b);
+  const td = taxData(), b = taxBudget(Y), ty = td.years[Y] || {}, py = td.years[Y - 1] || {}, P = taxP(Y), ps = taxPersons(b);
   const per = Object.fromEntries(ps.map(p => [p, {rk: 0, bank: 0, andet: 0, akasse: 0, union: 0, bef: 0, other: 0}]));
   const loans = taxLoans(b).map(({l, c}) => { const e = (ty.loans || {})[l.id] || {}, pe = (py.loans || {})[l.id] || {};
     const ex = expRente(l, +Y), rente = e.rente != null && e.rente !== '' ? +e.rente : ex != null ? ex : pe.rente != null && pe.rente !== '' ? +pe.rente : null, kind = e.kind || pe.kind || loanKind(l), owner = e.owner || pe.owner || 'begge';

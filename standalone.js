@@ -83,6 +83,7 @@
         const path = 'dokumenter/' + rid + '-' + name;
         const r = await fetch(Sync.urlFor(path), { method: 'PUT', headers: Object.assign({ 'Content-Type': 'application/json' }, Sync.headers()), body: JSON.stringify({ message: 'Dokument: ' + name, content: await blobToB64(blob), branch: Sync.cfg.branch }) });
         if (!r.ok) throw { code: r.status === 422 ? 'too_large' : 'upstream_error' };
+        Sync.soon = true; // gem dokumentlisten med det samme, så den når med, hvis appen lukkes lige efter
         return { id: 'gh:' + path, url: null, sizeBytes: blob.size, contentType: type };
       }
       await idbDo('readwrite', st => st.put(blob, rid));
@@ -184,7 +185,7 @@
     },
     async run(){
       if (!this.cfg || this.busy) return; if (!navigator.onLine){ this.status = 'offline'; ui(); return; }
-      this.busy = true; this.status = 'syncing'; ui();
+      this.busy = true; this.soon = false; this.status = 'syncing'; ui();
       try {
         let saved = false;
         for (let attempt = 0; attempt < 4; attempt++){
@@ -207,7 +208,7 @@
       if (st.pending && this.status === 'ok') this.schedule();
       else if (st.pending && this.status === 'error') { clearTimeout(this.timer); this.timer = setTimeout(() => this.run(), Math.min(120000, 5000 * Math.pow(2, Math.min(5, (this.fails || 1) - 1)))); }
     },
-    schedule(delay = 2500){ if (!this.cfg) return; clearTimeout(this.timer); this.timer = setTimeout(() => this.run(), delay); if (this.status !== 'syncing'){ this.status = 'pending'; ui(); } }
+    schedule(delay = this.soon ? 200 : 2500){ if (!this.cfg) return; clearTimeout(this.timer); this.timer = setTimeout(() => this.run(), delay); if (this.status !== 'syncing'){ this.status = 'pending'; ui(); } }
   };
   Sync.merge3 = merge3; window.FamiliebudgetSync = Sync;
 
@@ -317,7 +318,7 @@
   document.addEventListener('click', e => { if (e.target.closest('[data-act="syncSetup"]')){ e.preventDefault(); openSetup(); } });
 
   /* ---------- ny version ---------- */
-  const APP_VERSION = 'familiebudget-v105';
+  const APP_VERSION = 'familiebudget-v106';
   window.FB_VERSION = APP_VERSION.replace('familiebudget-v', '');
   let verShown = false, verChecked = 0;
   async function checkVersion(){

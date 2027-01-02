@@ -2838,7 +2838,30 @@ function tillModel(){
   return best && best.a > 0 ? {a: best.a, b: best.b, n: pts.length, from: st} : null;
 }
 const tillRate = (M, pKr) => M ? Math.max(0, M.a * (pKr - M.b)) : 0;
-function chgProfile(){
+/* ---------- LADEMØNSTER ----------
+   Følger jeres vaner ud fra de måneder, der hentes fra Clevers opgørelser: hvor meget I lader, og hvor stor en del der er ude.
+   Prognosen rykkes halvvejs mod de seneste 3 måneder, så en enkelt usædvanlig måned ikke vælter den. */
+function chgHabit(){
+  const rows = chgRows(); if (rows.length < 6) return null; const by = {}; rows.forEach(r => { by[r.k] = r; });
+  const prevK = k => (+k.slice(0, 4) - 1) + k.slice(4), sum = (a, f) => a.reduce((t, r) => t + f(r), 0), sh = a => { const t = sum(a, r => r.total); return t ? sum(a, r => r.pub) / t : 0; };
+  const L3 = rows.slice(-3), P3 = L3.map(r => by[prevK(r.k)]).filter(Boolean), real = rows.slice(-12).filter(r => !r.est), R3 = real.slice(-3);
+  const raw = P3.length === 3 && sum(P3, r => r.total) ? sum(L3, r => r.total) / sum(P3, r => r.total) : null, f = raw == null ? 1 : Math.min(1.25, Math.max(.75, 1 + (raw - 1) / 2));
+  const s12 = real.length >= 3 ? sh(real) : null, s3 = real.length >= 6 ? sh(R3) : s12, now = s12 == null ? null : (s12 + s3) / 2;
+  return {rows: rows.slice(-12), last: L3.map(r => r.k), raw, rawEst: P3.some(r => r.est), f, s12, s3, now, k3: R3.length ? [R3[0].k, R3[R3.length - 1].k] : null};
+}
+function habitCard(){
+  const h = chgHabit(); if (!h || h.s12 == null) return ''; const P = chgP(), pc = v => Math.round(v * 100) + ' %', max = Math.max(...h.rows.map(r => r.total), 1), d = Math.round((h.s3 - h.s12) * 100), lv = h.raw == null ? null : Math.round((h.raw - 1) * 100);
+  const span = k => `${ymNice(k[0])}–${ymNice(k[1])}`, moved = Math.abs(d) >= 10 || (lv != null && Math.abs(lv) >= 20);
+  const bar = r => `<div style="flex:1;display:flex;flex-direction:column;justify-content:flex-end;gap:2px;height:100%" data-tip="<b>${ymNice(r.k)}</b><br>Hjemme: ${fmt(r.home)} kWh<br>Ude: ${fmt(r.pub)} kWh${r.est ? ' (skønnet)' : ` (${pc(r.total ? r.pub / r.total : 0)})`}"><i style="background:var(--s2);border-radius:3px 3px 0 0;height:${(r.pub / max * 100).toFixed(1)}%${r.est ? ';opacity:.45' : ''}"></i><i style="background:var(--s1);height:${(r.home / max * 100).toFixed(1)}%"></i></div>`;
+  return `<div class="card" id="habitCard"><h2>Jeres lademønster <span class="hint">hjemme og ude · følger opgørelserne</span></h2>
+    <div class="tiles t3">${tile('Opladet ude', pc(h.s3), h.k3 ? 'seneste 3 målte mdr. · ' + span(h.k3) : 'seneste måneder')}${tile('Ude over et år', pc(h.s12), 'seneste 12 mdr.')}${tile('Opladning i alt', lv == null ? '–' : (lv > 0 ? '+' : '') + lv + ' %', lv == null ? 'mangler tal fra sidste år' : 'seneste 3 mdr. mod samme tid sidste år' + (h.rawEst ? ' (delvist skønnet)' : ''))}</div>
+    <div style="display:flex;gap:6px;align-items:flex-end;height:110px;margin:10px 0 4px">${h.rows.map(bar).join('')}</div>
+    <div style="display:flex;gap:6px;font-size:11px;color:var(--ink-3)">${h.rows.map(r => `<span style="flex:1;text-align:center">${ymNice(r.k).split(' ')[0]}</span>`).join('')}</div>
+    <div class="legend" style="margin-top:6px"><span><i style="background:var(--s1)"></i>Hjemme</span><span><i style="background:var(--s2)"></i>Ude${h.rows.some(r => r.est) ? ' (svag = skønnet)' : ''}</span></div>
+    ${moved ? `<div class="banner warn">Jeres vaner har flyttet sig: ${[Math.abs(d) >= 10 ? `andelen ude er ${d > 0 ? 'steget' : 'faldet'} ${Math.abs(d)} procentpoint` : '', lv != null && Math.abs(lv) >= 20 ? `I lader ${Math.abs(lv)} % ${lv > 0 ? 'mere' : 'mindre'} end sidste år` : ''].filter(Boolean).join(', og ')}. Sammenligningerne nedenfor er rettet til.</div>` : ''}
+    <p class="muted" style="font-size:13px;margin:8px 0 0">Sammenligningerne regner nu med <b>${pc(h.now)} ude</b>${h.f !== 1 ? ` og ${Math.abs(Math.round((h.f - 1) * 100))} % ${h.f < 1 ? 'mindre' : 'mere'} opladning end sidste år` : ''} – halvvejs mellem året og de seneste 3 måneder. Det retter sig selv, hver gang en ny opgørelse hentes. Hos ${esc(P.provider)} betyder ude eller hjemme ikke noget for prisen, men hos de andre er det afgørende.</p></div>`;
+}
+function chgProfile(habit = true){
   const ms = (S.chg || {}).months || {}, lr = {}; chgRows().forEach(r => { lr[r.k] = r; });
   const er = elRows().filter(e => e.price && lr[e.k]); if (er.length < 3) return null;
   /* Hjemmeladningens kr/kWh følger elprisen: hp = c0 + c1 · elpris (seneste 12 måneder = nutidens afgifter og tariffer). */
@@ -2847,7 +2870,10 @@ function chgProfile(){
   const by = Array.from({length: 12}, () => []); er.forEach(e => by[+e.k.slice(5) - 1].push(e));
   const avg = (arr, f) => arr.reduce((a, x) => a + f(x), 0) / arr.length;
   const all = {home: avg(er, e => lr[e.k].home), pub: avg(er, e => lr[e.k].pub), house: avg(er, e => e.house), price: avg(er, e => e.price)};
-  const m = by.map(a => a.length ? {home: avg(a, e => lr[e.k].home), pub: avg(a, e => lr[e.k].pub), house: avg(a, e => e.house), price: avg(a, e => e.price), n: a.length} : Object.assign({n: 0}, all));
+  const wavg = (a, f) => { let t = 0, w = 0; a.slice().reverse().forEach((e, i) => { const q = habit ? 1 / 3 ** i : 1; t += q * f(e); w += q; }); return t / w; };
+  const m = by.map(a => a.length ? {home: wavg(a, e => lr[e.k].home), pub: wavg(a, e => lr[e.k].pub), house: avg(a, e => e.house), price: avg(a, e => e.price), n: a.length} : Object.assign({n: 0}, all));
+  const H = habit ? chgHabit() : null;
+  if (H) m.forEach((x, i) => { if (H.last.some(k => +k.slice(5) - 1 === i)) return; const t = (x.home + x.pub) * H.f, q = x.home + x.pub ? x.pub / (x.home + x.pub) : 0, s = H.s12 > 0 ? Math.min(.95, q * H.now / H.s12) : q; x.pub = t * s; x.home = t - x.pub; });
   const last = ms[er[er.length - 1].k] || {};
   return {m, c0, c1, M: tillModel(), sub: +last.sub || 849, elSub: +last.elSub || 59, nData: er.length};
 }
@@ -2858,7 +2884,7 @@ function estMonth(pf, k, pf2 = 1){ // pf2: elprisen i forhold til gennemsnittet
 /* Et kalenderår: faktisk forbrug og elpris, hvor appen har tal – ellers estimat. Abonnementer i dagens pris, og energitillægget
    estimeres statistisk i måneder fra før tillægget fandtes. */
 function yearMonths(Y){
-  const pf = chgProfile(); if (!pf) return null; const lr = {}, el = {}; chgRows().forEach(r => { lr[r.k] = r; }); elRows().forEach(e => { el[e.k] = e; });
+  const pf = chgProfile(false); if (!pf) return null; const lr = {}, el = {}; chgRows().forEach(r => { lr[r.k] = r; }); elRows().forEach(e => { el[e.k] = e; });
   return Array.from({length: 12}, (_, i) => { const k = Y + '-' + String(i + 1).padStart(2, '0'), r = lr[k], e = el[k];
     if (!(r && e && e.price)) return estMonth(pf, k);
     const till = pf.M && k >= pf.M.from ? r.tillaeg : tillRate(pf.M, e.price / 100) * r.total;
@@ -2876,7 +2902,7 @@ function chgFc(){
 }
 function fcNote(fc){
   const M = fc.pf.M;
-  return `<p class="muted" style="font-size:12.5px;margin:8px 0 0">📈 <b>Helårsestimat ${esc(fcLabel(fc.nm))}:</b> forbrug og elpris pr. måned er gennemsnittet af samme måned i jeres tal (${fc.pf.nData} måneder). ${M ? `Energitillægget er estimeret statistisk til ca. <b>${kr(fc.till)}</b> – ca. ${String(Math.round(M.a * 100) / 100).replace('.', ',')} kr pr. kWh for hver krone, elprisen ligger over ${String(M.b.toFixed(2)).replace('.', ',')} kr/kWh (ud fra ${M.n} måneder).` : 'Der er endnu for få måneder med energitillæg til at estimere det – det regnes som 0.'}</p>`;
+  return `<p class="muted" style="font-size:12.5px;margin:8px 0 0">📈 <b>Helårsestimat ${esc(fcLabel(fc.nm))}:</b> elpris pr. måned er gennemsnittet af samme måned i jeres tal (${fc.pf.nData} måneder), og opladningen følger jeres lademønster nu. ${M ? `Energitillægget er estimeret statistisk til ca. <b>${kr(fc.till)}</b> – ca. ${String(Math.round(M.a * 100) / 100).replace('.', ',')} kr pr. kWh for hver krone, elprisen ligger over ${String(M.b.toFixed(2)).replace('.', ',')} kr/kWh (ud fra ${M.n} måneder).` : 'Der er endnu for få måneder med energitillæg til at estimere det – det regnes som 0.'}</p>`;
 }
 /* ---------- EGEN LADEBOKS UDEN ABONNEMENT ----------
    Hvad havde opladningen kostet, hvis I ejede ladeboksen og intet abonnement havde? Hjemme: jeres faktiske elpris
@@ -3082,7 +3108,7 @@ function simDraw(){ const c = $('#simCard'); if (c) c.outerHTML = simCard(); }
 
 function vEl(){
   const P = chgP();
-  return `<h1>El og opladning</h1><p class="sub">${esc(P.provider)} (ladeabonnement) og ${esc(P.elProvider)} (elregning). Tallene hentes hver måned fra jeres mails af en planlagt opgave – eller tilføjes med “+ Tilføj måned”.</p>` + chgCard() + simCard();
+  return `<h1>El og opladning</h1><p class="sub">${esc(P.provider)} (ladeabonnement) og ${esc(P.elProvider)} (elregning). Tallene hentes hver måned fra jeres mails af en planlagt opgave – eller tilføjes med “+ Tilføj måned”.</p>` + chgCard() + habitCard() + simCard();
 }
 /* ---------- DAGLIGVARER (fra Spisekammeret – kun til orientering) ----------
    Læser dokumentet spisekammeret/forbrug. Tallene må ALDRIG indgå i budgetter, årets resultat,

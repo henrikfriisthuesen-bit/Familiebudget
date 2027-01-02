@@ -318,7 +318,7 @@
   document.addEventListener('click', e => { if (e.target.closest('[data-act="syncSetup"]')){ e.preventDefault(); openSetup(); } });
 
   /* ---------- ny version ---------- */
-  const APP_VERSION = 'familiebudget-v107';
+  const APP_VERSION = 'familiebudget-v108';
   window.FB_VERSION = APP_VERSION.replace('familiebudget-v', '');
   let verShown = false, verChecked = 0;
   async function checkVersion(){
@@ -362,7 +362,7 @@
     const today = new Date().toISOString().slice(0, 10), sig = today + '|' + items.join('|');
     if (lsGet(NKEY + '.last') === sig || (lsGet(NKEY + '.day') === today && lsGet(NKEY + '.count') === String(items.length))) return;
     lsSet(NKEY + '.last', sig); lsSet(NKEY + '.day', today); lsSet(NKEY + '.count', String(items.length));
-    try { const reg = await navigator.serviceWorker.ready; reg.showNotification('Familiebudget', { body: items.slice(0, 3).join('\n') + (items.length > 3 ? `\n+${items.length - 3} mere` : ''), icon: 'icon-192.png', badge: 'icon-192.png', tag: 'familiebudget', data: { url: './#oversigt' } }); } catch (e) {}
+    try { const reg = await navigator.serviceWorker.ready; reg.showNotification('Familiebudget', { body: items.slice(0, 3).join('\n') + (items.length > 3 ? `\n+${items.length - 3} mere` : ''), icon: 'icon-192.png', badge: 'badge-96.png', tag: 'familiebudget', data: { url: './#oversigt' } }); } catch (e) {}
   };
   async function enableNotify(btn){
     if (!canNotify()){ alertBox('Denne browser understøtter ikke notifikationer. På iPhone skal appen først lægges på hjemmeskærmen (Del → Føj til hjemmeskærm) og åbnes derfra.'); return; }
@@ -370,7 +370,7 @@
     const p = await Notification.requestPermission();
     if (p !== 'granted' && !(await permOK())){ alertBox('Notifikationer blev ikke tilladt. Du kan slå dem til i telefonens indstillinger for appen.'); return; }
     lsSet(NKEY, 'on'); let bg = false;
-    try { const reg = await navigator.serviceWorker.ready; if (reg.periodicSync){ await reg.periodicSync.register('familiebudget-maaned', { minInterval: 24 * 60 * 60 * 1000 }); bg = true; } reg.showNotification('Familiebudget', { body: 'Notifikationer er slået til ✓', icon: 'icon-192.png', tag: 'familiebudget-test' }).catch(() => {}); } catch (e) {}
+    try { const reg = await navigator.serviceWorker.ready; if (reg.periodicSync){ await reg.periodicSync.register('familiebudget-maaned', { minInterval: 24 * 60 * 60 * 1000 }); bg = true; } reg.showNotification('Familiebudget', { body: 'Notifikationer er slået til ✓', icon: 'icon-192.png', badge: 'badge-96.png', tag: 'familiebudget-test' }).catch(() => {}); } catch (e) {}
     const bb = document.getElementById('bellBtn'); if (bb) bb.dataset.ok = '1'; bell(); alertBox('Notifikationer er slået til. Du får besked, når du åbner appen og der er noget på huskelisten' + (bg ? ', og den 3.–10. i hver måned om at afstemme – også når appen er lukket.' : '. App-ikonet viser antallet af punkter på huskelisten.'));
   }
   function alertBox(t){ const el = document.getElementById('toast'); if (el){ el.textContent = t; el.classList.add('on'); clearTimeout(el.__t); el.__t = setTimeout(() => el.classList.remove('on'), 5000); } }

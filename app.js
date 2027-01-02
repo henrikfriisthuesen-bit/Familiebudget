@@ -1576,12 +1576,51 @@ function recHints(b, m, diff, c){
   return out;
 }
 function devTxt(d, type){ if (!d) return '<span class="muted">–</span>'; const good = type === 'income' ? d > 0 : d < 0; return `<span class="${good ? 'st-good' : 'st-crit'}">${d > 0 ? '+' : ''}${fmt(d)}</span>`; }
+/* ---------- KORT FORTALT OM MÅNEDEN ----------
+   look = bør ses efter eller justeres, info = overblik. Vises under Afstem og lige efter, at måneden er markeret som afstemt. */
+function recPoints(b, m){
+  const c = calc(b), look = [], info = [], Mn = MONL[m], sg = v => (v > 0 ? '+' : '') + kr(v), skip = /^(renter|regulering)$/i;
+  const go = (l, txt) => ` <button class="btn ghost small" data-act="recGo" data-m="${m}" data-l="${esc(l.id)}">${txt || 'Se posten'}</button>`;
+  const rows = allLines(b).map(({l, c: cat}) => { const a = +l.amounts[m] || 0, p = planOf(l, m); return {l, cat, a, p, d: a - p, inc: cat.type === 'income'}; }).filter(x => x.a || x.p);
+  const used = new Set(), dev = sum(rows.map(x => x.inc ? x.d : -x.d)), res = c.inc[m] - c.exp[m];
+  const bank = b.bank && b.bank[m] != null ? b.bank[m] : null, diff = bank == null ? null : whole(bank - c.end[m]);
+  if (diff == null) look.push('Saldoen er <b>ikke tjekket mod banken</b>. Skriv saldoen fra netbanken, ellers kan en fejl blive overset.');
+  else if (Math.abs(diff) > REC_ROUND) look.push(`Saldoen afviger <b>${sg(diff)}</b> fra banken. Se "Hvor kan fejlen ligge?" under Afstem.`);
+  else info.push('Saldoen stemmer med banken.');
+  if (m > 0 && !isRec(b, m - 1)) look.push(`${MONL[m - 1][0].toUpperCase() + MONL[m - 1].slice(1)} er ikke afstemt, så startsaldoen kan være forkert.`);
+  rows.filter(x => x.p && !x.a && !skip.test(x.l.name)).forEach(x => { used.add(x.l.id); look.push(`<b>${esc(x.l.name)}</b> (${kr(x.p)}) ${x.inc ? 'er ikke kommet ind' : 'er ikke trukket'}. Kommer den i en anden måned?${go(x.l)}`); });
+  rows.filter(x => !used.has(x.l.id) && !skip.test(x.l.name) && x.p >= 50 && Math.abs(x.a - 2 * x.p) <= Math.max(2, x.p * .02)).forEach(x => { used.add(x.l.id); look.push(`<b>${esc(x.l.name)}</b> er præcis dobbelt så høj som budgettet (${kr(x.a)} mod ${kr(x.p)}). Er den ${x.inc ? 'kommet ind' : 'trukket'} to gange?${go(x.l)}`); });
+  // samme vej flere afstemte måneder i træk = budgettet rammer ikke
+  rows.filter(x => !used.has(x.l.id) && !skip.test(x.l.name) && Math.abs(x.d) >= 50 && Math.abs(x.d) >= .1 * Math.abs(x.p || 1)).forEach(x => { let n = 1, t = x.d;
+    for (let k = m - 1; k >= 0; k--){ const q = planOf(x.l, k), v = +x.l.amounts[k] || 0; if (!isRec(b, k)) break; if (!q && !v) continue; const d = v - q; if (Math.sign(d) !== Math.sign(x.d) || Math.abs(d) < 50) break; n++; t += d; }
+    if (n >= 2 && x.p){ used.add(x.l.id); look.push(`<b>${esc(x.l.name)}</b> har ligget ${x.d > 0 ? 'over' : 'under'} budgettet ${n} gange i træk (i alt ${sg(t)}). Overvej at rette de kommende måneder.${m < 11 ? ` <button class="btn ghost small" data-act="recBulk" data-c="${esc(x.cat.id)}" data-l="${esc(x.l.id)}" data-m="${m}">Ret flere måneder</button>` : ''}`); } });
+  rows.filter(x => !used.has(x.l.id) && !skip.test(x.l.name) && x.p && Math.abs(x.d) >= 300 && Math.abs(x.d) >= .5 * x.p).sort((x, y) => Math.abs(y.d) - Math.abs(x.d)).slice(0, 4).forEach(x => { used.add(x.l.id); look.push(`<b>${esc(x.l.name)}</b> er langt fra budgettet: ${kr(x.a)} mod ${kr(x.p)} (${sg(x.d)}). Er beløbet rigtigt?${go(x.l)}`); });
+  info.unshift(`${Mn[0].toUpperCase() + Mn.slice(1)} gav <b>${sg(res)}</b>, ${Math.abs(dev) < 5 ? 'som budgetteret' : `${kr(Math.abs(dev))} <span class="${dev > 0 ? 'st-good' : 'st-crit'}">${dev > 0 ? 'bedre' : 'dårligere'}</span> end budgettet`}.`);
+  const big = rows.filter(x => !used.has(x.l.id) && x.p && !skip.test(x.l.name) && Math.abs(x.d) >= 25).sort((x, y) => Math.abs(y.d) - Math.abs(x.d));
+  if (big.length) info.push(`Største afvigelser: ${big.slice(0, 3).map(x => `${esc(x.l.name)} ${sg(x.d)}`).join(' · ')}${big.length > 3 ? ` · og ${big.length - 3} mindre` : ''}.`);
+  const nw = rows.filter(x => !x.p && x.a && !skip.test(x.l.name)); if (nw.length) info.push(`Ikke i budgettet: ${nw.slice(0, 4).map(x => `${esc(x.l.name)} ${kr(x.a)}`).join(' · ')}${nw.length > 4 ? ` · og ${nw.length - 4} mere` : ''}.`);
+  const hit = rows.filter(x => x.p && Math.abs(x.d) < 25).length, tot = rows.filter(x => x.p).length; if (tot) info.push(`${hit} af ${tot} poster ramte budgettet.`);
+  const rg = rows.find(x => /^regulering$/i.test(x.l.name) && x.a); if (rg) (Math.abs(rg.a) > REC_ROUND ? look : info).push(`Der er bogført ${kr(rg.a)} som regulering${Math.abs(rg.a) > REC_ROUND ? ' – en difference, der ikke er fundet' : ' (afrunding)'}.`);
+  return {look, info, c, dev}; }
+function recYearPoints(b, m, c){ const out = [], a = deficitAdvice(b), sg = v => (v > 0 ? '+' : '') + kr(v);
+  out.push(`Året ventes at ende på <b class="${a ? 'st-crit' : 'st-good'}">${sg(c.res)}</b> (målet er 0).${a && a.months ? ` ${kr(a.per)} mere pr. person om måneden fra ${MONL[a.from]} bringer det i 0.` : c.res > DEFICIT_LIMIT * 3 ? ' Der er plads til at sætte overførslerne ned.' : ' Intet at justere.'}`);
+  if (m < 11){ let lo = m + 1; for (let k = m + 1; k < 12; k++) if (c.end[k] < c.end[lo]) lo = k; const cr = creditAmt(), v = c.end[lo]; out.push(`Laveste saldo resten af året: ${kr(v)} i ${MONL[lo]}${v < 0 ? (cr && v >= -cr ? ' – inden for kassekreditten' : cr ? ' – <b class="st-crit">ud over kassekreditten</b>' : ' – <b class="st-crit">kontoen går i minus</b>') : ''}.`); }
+  return out; }
+function recBrief(b, m, year){ const r = recPoints(b, m), info = r.info.concat(year ? recYearPoints(b, m, r.c) : []), ul = (a, st) => `<ul style="margin:4px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:6px;font-size:14px${st || ''}">${a.map(x => `<li>${x}</li>`).join('')}</ul>`;
+  return `<div id="recBrief">${r.look.length ? `<h4 style="margin:10px 0 0">⚠ Se efter (${r.look.length})</h4>${ul(r.look)}` : '<p class="st-good" style="margin:8px 0 0;font-weight:600">✓ Intet tyder på fejl</p>'}<h4 style="margin:12px 0 0">Overblik</h4>${ul(info)}</div>`; }
+function recBriefModal(b, m, only){
+  const more = offerFuture(b, m, only, true) || !!deficitAdvice(b), next = () => { closeModal(); if (more) setTimeout(() => { if (!offerFuture(b, m, only) && deficitAdvice(b)) raiseModal(); }, 300); };
+  openModal(`<h2>${MONL[m][0].toUpperCase() + MONL[m].slice(1)} ${isRec(b, m) ? 'er afstemt ✓' : '– kort fortalt'}</h2>${recBrief(b, m, true)}
+    <p class="muted" style="font-size:12.5px;margin:12px 0 0">Du finder opsummeringen igen under Afstem ved at vælge ${MONL[m]}.</p>
+    <div class="acts"><span class="sp"></span>${more ? '<button class="btn" data-act="close">Luk</button><button class="btn primary" data-act="briefNext">Videre til justeringer</button>' : '<button class="btn primary" data-act="close">OK</button>'}</div>`, () => { MODAL_ACTS = {briefNext: next}; });
+}
 function recSummary(b, m){
   const c = calc(b); let pi = 0, pe = 0;
   b.categories.forEach(cat => cat.lines.forEach(l => { const p = planOf(l, m); if (cat.type === 'income') pi += p; else pe += p; }));
   const bank = b.bank && b.bank[m] != null ? b.bank[m] : null, diff = bank == null ? null : whole(bank - c.end[m]), done = isRec(b, m);
   const resDev = (c.inc[m] - pi) - (c.exp[m] - pe);
-  return `<h2>Opsummering ${MONL[m]}</h2>
+  const nw = new Date(), begun = done || +b.year < nw.getFullYear() || (+b.year === nw.getFullYear() && m <= nw.getMonth());
+  return `<h2>Opsummering ${MONL[m]}</h2>${begun ? recBrief(b, m, false) + '<h4 style="margin:16px 0 6px">Tallene</h4>' : ''}
     <div class="tscroll"><table class="t"><thead><tr><th></th><th>Budget</th><th>Faktisk</th><th>Afvigelse</th></tr></thead><tbody>
       <tr><td>Saldo primo ${MONL[m]}</td><td class="num">${fmt(c.start[m])}</td><td class="num">${fmt(c.start[m])}</td><td></td></tr>
       <tr><td>Indtægter</td><td class="num">${fmt(pi)}</td><td class="num">${fmt(c.inc[m])}</td><td class="num">${devTxt(c.inc[m] - pi, 'income')}</td></tr>
@@ -1875,7 +1914,7 @@ async function importShots(files){
 }
 /* faktisk beløb ≠ budget på en fast post: skal de kommende måneder med samme budgetbeløb også rettes? */
 const futSeen = new Set();
-function offerFuture(b, m, only){
+function offerFuture(b, m, only, probe){
   const list = [];
   b.categories.forEach(c => c.lines.forEach(l => { if (only && !only.has(l.id)) return; const p = planOf(l, m), v = +l.amounts[m] || 0; if (!p || !v || p === v) return;
     const key = `${b.year}|${m}|${l.id}|${v}`; if (futSeen.has(key)) return;
@@ -1884,7 +1923,7 @@ function offerFuture(b, m, only){
     const py = S.years[String(+b.year - 1)], ph = py && (findLineIn(py, l.id) || allLines(py).find(x => norm(x.l.name) === norm(l.name)));
     const pe = ph && m < 11 ? (+ph.l.amounts[m] || 0) - (+ph.l.amounts[m + 1] || 0) : 0, once = pe > 0 && v > p && Math.abs(pe - (v - p)) <= Math.max(10, .3 * (v - p));
     if (ms.length) list.push({c, l, p, v, ms, key, once, pe}); }));
-  if (!list.length) return false;
+  if (!list.length || probe) return !!list.length;
   openModal(`<h2>Nye priser?</h2><p class="muted" style="margin:0 0 10px;font-size:13px">Disse poster blev trukket med et andet beløb end budgetteret i ${MONL[m]}. Intet er valgt på forhånd. Sæt hak ved dem, hvor de kommende betalinger også får den nye pris. Variable poster (fx benzin) skal normalt ikke rettes.</p>
     ${list.map((x, i) => `<label class="chk" style="align-items:flex-start"><input type="checkbox" data-fut="${i}"><span><b>${esc(x.l.name)}</b>: ${fmt(x.p)} → ${fmt(x.v)} kr <span class="muted">(${x.ms.length} kommende betaling${x.ms.length > 1 ? 'er' : ''}: ${x.ms.map(k => MON[k]).join(', ')})</span>${x.once ? `<br><span class="muted" style="font-size:12.5px">⚠ Også +${fmt(x.pe)} kr i ${MONL[m]} ${+b.year - 1} – sandsynligvis en årlig afgift eller et gebyr, ikke en ny pris</span>` : ''}</span></label>`).join('')}
     <div class="acts"><span class="sp"></span><button class="btn" data-act="futNo">Nej tak</button><button class="btn primary" data-act="futGo">Ret valgte</button></div>`, sheet => {
@@ -1965,7 +2004,7 @@ function statementModal(tx, m, ms, ed){
       if ($('#stMark').checked){ b.rec = b.rec || Array(12).fill(false); b.rec[m] = true; const d = new Date(); b.reconciled = d.getDate() + '. ' + MONL[d.getMonth()] + ' ' + d.getFullYear(); }
       saveYear(); S.recMonth = m; closeModal(); S.tab = 'afstem'; history.replaceState(null, '', '#afstem'); render();
       toast(`${changed} post${changed !== 1 ? 'er' : ''} opdateret${created ? `, ${created} ny${created > 1 ? 'e' : ''}` : ''} ✓`);
-      setTimeout(() => offerFuture(b, m, touched), 400);
+      setTimeout(() => { if (isRec(b, m)) recBriefModal(b, m, touched); else offerFuture(b, m, touched); }, 400);
     } };
   }, true);
 }
@@ -2228,7 +2267,7 @@ function reviewModal(){
 /* ---------- HUSKELISTE ---------- */
 function reminderItems(b){
   const items = [], now = new Date(), y = now.getFullYear(), cm = now.getMonth(), dd = d => d.getDate() + '. ' + MONL[d.getMonth()] + (d.getFullYear() !== y ? ' ' + d.getFullYear() : '');
-  if (+b.year === y){ const open = []; for (let m = 0; m < cm; m++) if (!isRec(b, m)) open.push(MONL[m]); if (open.length) items.push(['✅', `Afstem ${open.length > 3 ? open.length + ' måneder (' + open.slice(-2).join(', ') + ' m.fl.)' : open.join(', ')}`, 'href', '#afstem']); }
+  if (+b.year === y){ const open = []; for (let m = 0; m < cm; m++) if (!isRec(b, m)) open.push(MONL[m]); if (open.length) items.push(['🧮', `Afstem ${open.length > 3 ? open.length + ' måneder (' + open.slice(-2).join(', ') + ' m.fl.)' : open.join(', ')}`, 'href', '#afstem']); }
   if (+b.year === y && cm >= 9 && !S.years[String(y + 1)]) items.push(['🗓', `Opret budget ${y + 1} – det bygger på årets registrerede beløb`, 'act', 'newYear']);
   if (+b.year === y){ const grp = {};
     for (const {l} of insLines(b)){
@@ -4405,7 +4444,7 @@ function vIdeas(){
   const ideas = [
     ['🗓', 'Fast årsrytme', `Gennemgå budgettet i november, opret næste år med “+ Nyt år”, og indhent forsikringstilbud 2 måneder før hovedforfald. Afstem budgetkontoen hver måned – så fanger I afvigelser tidligt.`],
     ['➕', 'Årets resultat skal gå i 0', `${creditAmt() ? `Minus i enkelte måneder dækkes af kassekreditten på ${kr(creditAmt())}` : 'Overtræk i enkelte måneder er OK'}, men årets resultat skal gå i 0, så startsaldoen bliver stående som buffer, og næste år ikke starter med et efterslæb. Efter hver afstemning regner appen året igen; afviger det mere end ${fmt(DEFICIT_LIMIT)} kr, foreslår den en justering af overførslerne fra næste måned. Årets resultat lige nu: ${(c.res >= 0 ? '+' : '') + kr(c.res)}.`],
-    ['✅', 'Afstem hver måned', `Brug fanen Afstem: ret posterne til bankens tal, tjek saldoen mod banken og markér måneden som afstemt. Afviger saldoen med højst 2 kr, bogføres det som regulering (afrunding). Ellers viser appen, hvor fejlen kan ligge – fx renter, en post der er trukket to gange eller i en anden måned. Appen husker budgettallet, så I kan se hvor I bruger mere end planlagt.`],
+    ['🧮', 'Afstem hver måned', `Brug fanen Afstem: ret posterne til bankens tal, tjek saldoen mod banken og markér måneden som afstemt. Afviger saldoen med højst 2 kr, bogføres det som regulering (afrunding). Ellers viser appen, hvor fejlen kan ligge – fx renter, en post der er trukket to gange eller i en anden måned. Appen husker budgettallet, så I kan se hvor I bruger mere end planlagt.`],
     ['📈', 'Opsparingsrate', `I sparer ${kr(svT)} op om året – ${Math.round(svT / Math.max(1, c.incT) * 100)} % af indtægterne på budgetkontoen. Sæt et mål for hver opsparing (ferie, efterskole, buffer) og læg overskud ved årets udgang ind på den, der giver mest.`],
     ['🧒', 'Børneopsparing', `${kids ? `Med ${kids} børn: ` : ''}På en børneopsparing kan der indsættes op til 6.000 kr. pr. barn om året (maks. 72.000 kr. i alt), og afkastet er skattefrit. Et frivilligt tilvalg: pengene er barnets og bundet i mindst 7 år, så de kan ikke bruges til efterskolen – tjek reglerne i banken.`],
     ['💹', 'Aktiesparekonto', `${ask ? esc(ask.l.name) + ': ' + kr(sum(ask.l.amounts)) + ' om året. ' : ''}På en aktiesparekonto beskattes afkastet med 17 % (lagerbeskatning), og indskudsloftet var 174.200 kr. i 2026. Loftet for 2027 er på vej op, men loven er ikke vedtaget endnu – tjek skat.dk, før I indbetaler. Sørg for at udnytte den, før I investerer i frie midler.`],
@@ -4702,8 +4741,8 @@ const ACTS = {
   goLoanDocs(){ goCard('besparelser', 'loanCard'); setTimeout(() => { const c = document.getElementById('loanCard'); const f = c && c.querySelector('details.fold'); if (f) f.open = true; }, 80); },
   goEnd(){ const cy = String(new Date().getFullYear()); if (S.years[cy] && S.year !== cy){ S.year = cy; store.set('budget.year', S.year); } goCard('oversigt', 'endCard'); },
   efsApply(t){ const x = +t.dataset.v, y = t.dataset.y, b = S.years[y], hit = b && efsLine(b); if (!hit || !x) return;
-    if (!confirm(`Læg ${kr(x)} ekstra pr. måned ind på ${hit.l.name} i ${y}?`)) return;
-    for (let m = 0; m < 12; m++) hit.l.amounts[m] = (+hit.l.amounts[m] || 0) + x; saveYear(y); render(); toast('Lagt ind i ' + y + ' – husk at rette overførslen i netbanken'); },
+    confirmModal(`Læg ${kr(x)} ekstra pr. måned ind på ${hit.l.name} i ${y}? Afstemte måneder ændres ikke.`, 'Læg ind', () => {
+      for (let m = 0; m < 12; m++) if (!isRec(b, m)) hit.l.amounts[m] = (+hit.l.amounts[m] || 0) + x; saveYear(y); render(); toast('Lagt ind i ' + y + ' – husk at rette overførslen i netbanken'); }); },
   draftRedo(){ const y = B().year; S.year = String(+y - 1); store.set('budget.year', S.year); render(); newYearModal(); },
   draftDel(){ const y = String(B().year); confirmModal(`Slet udkastet til ${y}? Det laves ikke automatisk igen – du kan selv oprette det med "+ Nyt år".`, 'Slet', () => { delete S.years[y]; delYearDoc(y); S.hh.draftSkip = (S.hh.draftSkip || []).concat(+y); saveHH(); pickYear(); render(); }); },
   simGo(){ const c = $('#simCard'); if (c) c.scrollIntoView({behavior: 'smooth', block: 'start'}); },
@@ -4784,7 +4823,7 @@ const ACTS = {
   async bankCopy(){ const txt = bankBriefText(bankBrief()); try { await navigator.clipboard.writeText(txt); toast('Oplægget er kopieret ✓'); } catch (e){ toast('Kunne ikke kopiere'); } },
   bankMet(){ S.hh.bankMeet = todayStr(); saveHH(); render(); toast('Noteret – appen minder jer om et nyt møde, når der er grund til det'); },
   recMark(){ const b = B(), m = curRecMonth(b); const go = () => {
-    { const bank = b.bank && b.bank[m]; if (bank != null){ const d0 = whole(bank - calc(b).end[m]); if (d0 && Math.abs(d0) <= REC_ROUND){ bookReg(b, m, d0); toast(`Afrunding på ${kr(d0)} er bogført som regulering`); } } } b.rec = b.rec || Array(12).fill(false); b.rec[m] = true; const d = new Date(); b.reconciled = d.getDate() + '. ' + MONL[d.getMonth()] + ' ' + d.getFullYear(); saveYear(); S.recMonth = Math.min(11, m + 1); render(); window.scrollTo(0, 0); setTimeout(() => { if (!offerFuture(b, m) && deficitAdvice(b)) raiseModal(); }, 400); toast(MONL[m][0].toUpperCase() + MONL[m].slice(1) + ' er afstemt ✓'); };
+    { const bank = b.bank && b.bank[m]; if (bank != null){ const d0 = whole(bank - calc(b).end[m]); if (d0 && Math.abs(d0) <= REC_ROUND){ bookReg(b, m, d0); toast(`Afrunding på ${kr(d0)} er bogført som regulering`); } } } b.rec = b.rec || Array(12).fill(false); b.rec[m] = true; const d = new Date(); b.reconciled = d.getDate() + '. ' + MONL[d.getMonth()] + ' ' + d.getFullYear(); saveYear(); S.recMonth = Math.min(11, m + 1); render(); window.scrollTo(0, 0); setTimeout(() => recBriefModal(b, m), 400); };
     // en måned der ikke er slut endnu, har kun planlagte betalinger – spørg først
     const lbd = lastBankDay(+b.year, m); lbd.setHours(23, 59, 0, 0);
     if (new Date() < lbd) confirmModal(`${MONL[m][0].toUpperCase() + MONL[m].slice(1)} er ikke slut endnu (sidste bankdag er ${bankDayTxt(lastBankDay(+b.year, m))}). Planlagte betalinger kan nå at ændre sig, og saldoen i banken kan ikke tjekkes endnu. Markér alligevel som afstemt?`, 'Markér alligevel', go); else go(); },
@@ -4792,6 +4831,7 @@ const ACTS = {
   recRest(t){ const b = B(), l = findLine(t.dataset.c, t.dataset.l), m = +t.dataset.m; if (!l) return; const v = +l.amounts[m] || 0; let n = 0;
     for (let k = m + 1; k < 12; k++) if (!isRec(b, k) && (+l.amounts[k] || 0) !== 0 && l.amounts[k] !== v){ l.amounts[k] = v; n++; }
     saveYear(); render(); toast(n ? `${fmt(v)} kr brugt i ${n} senere måned${n > 1 ? 'er' : ''}` : 'Ingen senere betalinger at ændre'); },
+  recGo(t){ closeModal(); S.tab = 'afstem'; S.recMonth = +t.dataset.m; S.f = Object.assign({}, S.f, {q: '', cat: '', kind: ''}); history.replaceState(null, '', '#afstem'); render(); setTimeout(() => ACTS.recJump(t), 60); },
   recJump(t){ const el = document.querySelector(`[data-rcl="${CSS.escape(t.dataset.l)}"]`); if (!el){ toast('Posten er skjult – slå "Vis alle" til'); return; } el.scrollIntoView({behavior: 'smooth', block: 'center'}); setTimeout(() => { el.focus(); el.select && el.select(); }, 350); },
   recRente(t){ const b = B(), m = curRecMonth(b), rl = renterLine(b); if (!rl) return; keepPlan(rl, m); rl.amounts[m] = whole(+t.dataset.v); saveYear(); render(); toast(`Renter i ${MONL[m]} er rettet til ${kr(rl.amounts[m])}`); },
   recReg(){ const b = B(), m = curRecMonth(b), c = calc(b), bank = b.bank && b.bank[m]; if (bank == null) return; const diff = whole(bank - c.end[m]); if (!diff) return;

@@ -1,6 +1,6 @@
 /* Familiebudget – offline-cache. Ret VERSION når filerne opdateres. */
-const VERSION = 'familiebudget-v107';
-const ASSETS = ['./', 'index.html', 'standalone.js', 'app.js', 'exceljs.min.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
+const VERSION = 'familiebudget-v108';
+const ASSETS = ['./', 'index.html', 'standalone.js', 'app.js', 'exceljs.min.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'badge-96.png', 'apple-touch-icon.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {
@@ -24,7 +24,7 @@ self.addEventListener('periodicsync', e => {
     if (seen && (await seen.text()) === key) return;
     await c.put('/__notified', new Response(key));
     const prev = MON[(d.getMonth() + 11) % 12];
-    await self.registration.showNotification('Familiebudget', { body: `Husk at afstemme ${prev} – importér kontoudtoget under Afstem.`, icon: 'icon-192.png', badge: 'icon-192.png', tag: 'familiebudget-maaned', data: { url: './#afstem' } });
+    await self.registration.showNotification('Familiebudget', { body: `Husk at afstemme ${prev} – importér kontoudtoget under Afstem.`, icon: 'icon-192.png', badge: 'badge-96.png', tag: 'familiebudget-maaned', data: { url: './#afstem' } });
   })());
 });
 self.addEventListener('notificationclick', e => {

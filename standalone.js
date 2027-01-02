@@ -12,13 +12,14 @@
   /* ---------- lokal database (samme API-udsnit som appen bruger) ---------- */
   let st = { docs: {}, sha: null, pending: false };
   try { const raw = lsGet(KEY); if (raw) st = Object.assign(st, JSON.parse(raw)); } catch (e) {}
+  let writes = 0; // tæller rettelser, så en rettelse midt i en synk ikke regnes som gemt
   const persist = () => lsSet(KEY, JSON.stringify(st));
   const listeners = new Set();
   let emitT = null;
   const emit = () => { clearTimeout(emitT); emitT = setTimeout(() => listeners.forEach(f => f()), 0); };
   const live = p => st.docs[p] && !st.docs[p].deleted ? st.docs[p].data : undefined;
   const snapDoc = p => ({ id: p.split('/').pop(), exists: live(p) !== undefined, data: () => clone(live(p)), metadata: { fromCache: false, hasPendingWrites: false } });
-  function write(path, data){ st.docs[path] = data === null ? { deleted: true, t: Date.now() } : { data: clone(data), t: Date.now() }; st.pending = true; persist(); emit(); Sync.schedule(); }
+  function write(path, data){ st.docs[path] = data === null ? { deleted: true, t: Date.now() } : { data: clone(data), t: Date.now() }; st.pending = true; writes++; persist(); emit(); Sync.schedule(); }
   const doc = path => ({
     path, id: path.split('/').pop(),
     get: async () => snapDoc(path),
@@ -113,12 +114,33 @@
     const items = {}; new Set([...Object.keys(ni), ...Object.keys(oi)]).forEach(k => { const p = ni[k], q = oi[k]; items[k] = !p ? q : !q ? p : (open(p) && !open(q) ? q : p); });
     const data = Object.assign({}, o.data, n.data, {items}); return JSON.stringify(data) === JSON.stringify(n.data) ? n : {data, t: Math.max(x.t || 0, y.t || 0) + 1};
   }
+  /* Trevejsfletning: base = det, denne enhed sidst havde til fælles med GitHub. Har to enheder rettet hver sit i samme dokument (fx to poster i budgettet), beholdes begge dele.
+     Kun når præcis samme felt er rettet begge steder, vinder den nyeste. */
+  const same = (x, y) => JSON.stringify(x) === JSON.stringify(y), isObj = x => x && typeof x === 'object' && !Array.isArray(x), byId = a => Array.isArray(a) && a.every(x => isObj(x) && x.id != null) && new Set(a.map(x => x.id)).size === a.length;
+  function m3(o, l, r, pl){
+    if (same(l, r)) return l; if (same(l, o)) return r; if (same(r, o)) return l;
+    if (l === undefined) return r; if (r === undefined) return l;
+    if (isObj(l) && isObj(r)){ const b = isObj(o) ? o : {}, out = {}; new Set([...Object.keys(l), ...Object.keys(r)]).forEach(k => { const v = m3(b[k], l[k], r[k], pl); if (v !== undefined) out[k] = v; }); return out; }
+    if (Array.isArray(l) && Array.isArray(r)){
+      if (l.length + r.length && byId(l) && byId(r)){ const O = new Map((byId(o) ? o : []).map(x => [x.id, x])), L = new Map(l.map(x => [x.id, x])), R = new Map(r.map(x => [x.id, x])), [A, B] = pl ? [l, r] : [r, l], ids = A.map(x => x.id);
+        B.forEach((x, i) => { if (!ids.includes(x.id)){ const pv = i ? ids.indexOf(B[i - 1].id) : -1; ids.splice(pv < 0 ? ids.length : pv + 1, 0, x.id); } });
+        return ids.map(id => m3(O.get(id), L.get(id), R.get(id), pl)).filter(x => x !== undefined); }
+      if (Array.isArray(o) && o.length === l.length && l.length === r.length) return l.map((x, i) => m3(o[i], x, r[i], pl)); }
+    return pl ? l : r;
+  }
+  function merge3(base, a, b){ const body = x => x.deleted ? null : x.data, out = {};
+    new Set([...Object.keys(a), ...Object.keys(b)]).forEach(k => { const x = a[k], y = b[k], o = base[k]; if (!x || !y){ out[k] = x || y; return; }
+      const nx = (x.t || 0) >= (y.t || 0); if (same(body(x), body(y))){ out[k] = nx ? x : y; return; }
+      if (o && same(body(x), body(o))){ out[k] = y; return; } if (o && same(body(y), body(o))){ out[k] = x; return; }
+      if (k === 'settings/pricefinds'){ out[k] = mergeFinds(x, y); return; }
+      out[k] = !o || o.deleted || x.deleted || y.deleted ? (nx ? x : y) : {data: m3(o.data, x.data, y.data, nx), t: Math.max(x.t || 0, y.t || 0) + 1}; });
+    return out; }
   function mergeDocs(a, b){ const out = {}; new Set([...Object.keys(a), ...Object.keys(b)]).forEach(k => { const x = a[k], y = b[k]; out[k] = !x ? y : !y ? x : k === 'settings/pricefinds' ? mergeFinds(x, y) : ((x.t || 0) >= (y.t || 0) ? x : y); }); return out; }
 
   const Sync = {
     cfg: null, status: 'off', msg: '', last: null, busy: false, timer: null,
     load(){ try { this.cfg = JSON.parse(lsGet(CFG) || 'null'); } catch (e) { this.cfg = null; } this.status = this.cfg ? 'idle' : 'off'; },
-    save(cfg){ this.cfg = cfg; cfg ? lsSet(CFG, JSON.stringify(cfg)) : (() => { try { localStorage.removeItem(CFG); } catch (e) {} })(); this.status = cfg ? 'idle' : 'off'; ui(); },
+    save(cfg){ const c0 = this.cfg; if (!cfg || !c0 || ['owner', 'repo', 'branch', 'path'].some(k => cfg[k] !== c0[k])){ delete st.base; persist(); } this.cfg = cfg; cfg ? lsSet(CFG, JSON.stringify(cfg)) : (() => { try { localStorage.removeItem(CFG); } catch (e) {} })(); this.status = cfg ? 'idle' : 'off'; ui(); },
     urlFor(path){ const c = this.cfg; return `https://api.github.com/repos/${encodeURIComponent(c.owner)}/${encodeURIComponent(c.repo)}/contents/${path.split('/').map(encodeURIComponent).join('/')}`; },
     url(){ return this.urlFor(this.cfg.path); },
     headers(){ return { 'Authorization': 'Bearer ' + this.cfg.token, 'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }; },
@@ -164,18 +186,20 @@
       if (!this.cfg || this.busy) return; if (!navigator.onLine){ this.status = 'offline'; ui(); return; }
       this.busy = true; this.status = 'syncing'; ui();
       try {
+        let saved = false;
         for (let attempt = 0; attempt < 4; attempt++){
           const remote = await this.fetchRemote();
-          const merged = mergeDocs(st.docs, remote.docs);
+          const merged = st.base ? merge3(st.base, st.docs, remote.docs) : mergeDocs(st.docs, remote.docs), w0 = writes;
           const localChanged = JSON.stringify(merged) !== JSON.stringify(st.docs);
           const remoteNeeds = JSON.stringify(merged) !== JSON.stringify(remote.docs);
           st.docs = merged; st.sha = remote.sha; persist(); if (localChanged) emit();
           this.empty = !!remote.missing && !Object.keys(merged).length;
-          if (!remoteNeeds){ st.pending = false; persist(); break; }
-          const sha = await this.put(merged, remote.sha);
-          if (sha){ st.sha = sha; st.pending = false; persist(); break; }
+          if (!remoteNeeds){ st.base = clone(merged); st.pending = false; persist(); break; }
+          const snap = clone(merged);
+          const sha = await this.put(snap, remote.sha);
+          if (sha){ st.sha = sha; st.base = snap; st.pending = writes !== w0; persist(); saved = true; break; }
         }
-        if (st.pending && !this.empty){ this.fails = (this.fails || 0) + 1; throw new Error('Ændringerne kunne ikke gemmes i GitHub endnu (filen blev ændret samtidig). Prøver igen om lidt.'); }
+        if (st.pending && !saved && !this.empty){ this.fails = (this.fails || 0) + 1; throw new Error('Ændringerne kunne ikke gemmes i GitHub endnu (filen blev ændret samtidig). Prøver igen om lidt.'); }
         this.fails = 0;
         this.status = this.empty ? 'empty' : 'ok'; this.everOk = true; this.msg = this.empty ? `Filen "${this.cfg.path}" findes ikke i ${this.cfg.repo} endnu.` : ''; this.last = new Date();
       } catch (e){ this.status = 'error'; this.msg = e.message || String(e); }
@@ -185,7 +209,7 @@
     },
     schedule(delay = 2500){ if (!this.cfg) return; clearTimeout(this.timer); this.timer = setTimeout(() => this.run(), delay); if (this.status !== 'syncing'){ this.status = 'pending'; ui(); } }
   };
-  window.FamiliebudgetSync = Sync;
+  Sync.merge3 = merge3; window.FamiliebudgetSync = Sync;
 
   /* ---------- UI: synk-knap og opsætning ---------- */
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -293,7 +317,7 @@
   document.addEventListener('click', e => { if (e.target.closest('[data-act="syncSetup"]')){ e.preventDefault(); openSetup(); } });
 
   /* ---------- ny version ---------- */
-  const APP_VERSION = 'familiebudget-v100';
+  const APP_VERSION = 'familiebudget-v101';
   window.FB_VERSION = APP_VERSION.replace('familiebudget-v', '');
   let verShown = false, verChecked = 0;
   async function checkVersion(){
